@@ -10,6 +10,7 @@ can be installed on its own.
 |---|---|
 | [gcp-cli-connect](skills/gcp-cli-connect) | Runs any gcloud-family command (`gcloud`, `bq`, `gsutil`) against any GCP organization or project through one long-running Docker container |
 | [gcp-asset-graph](skills/gcp-asset-graph) | Builds an offline JSON graph of the assets and IAM policies of an organization, folder or project from Cloud Asset Inventory |
+| [gcp-security-audit](skills/gcp-security-audit) | Runs a read-only security-posture audit of a project, folder or organization with gcloud, and keeps a log of every command with its evidence |
 
 More GCP skills will be added here over time.
 
@@ -169,14 +170,14 @@ adds the extraction commands and a normalizer script.
 
 - The `gcp-cli-connect` skill, installed next to this one.
 - An identity with `roles/cloudasset.viewer` on the scope.
-- Optional: the `gcp-security-audit` skill, whose wrapper keeps a
-  timestamped log of every command. It is not in this repository yet;
-  without it the skill still works, with no command log, and says so.
+- Recommended: the `gcp-security-audit` skill and PowerShell 7 (`pwsh`).
+  Its wrapper keeps a timestamped log of every command. Without them the
+  skill still works, with no command log, and says so.
 
 ### Install
 
 ```bash
-npx skills add chipx0r/gcp-ai-skills --skill gcp-cli-connect --skill gcp-asset-graph -g
+npx skills add chipx0r/gcp-ai-skills --skill gcp-cli-connect --skill gcp-security-audit --skill gcp-asset-graph -g
 ```
 
 ### Use
@@ -199,6 +200,84 @@ All under [skills/gcp-asset-graph](skills/gcp-asset-graph):
 | [asset-types.txt](skills/gcp-asset-graph/asset-types.txt) | Default asset types to extract, one per line |
 
 The script's messages and the output file names are in Spanish.
+
+## gcp-security-audit
+
+A repeatable, read-only security-posture audit of one GCP project, or of
+every project of a folder or organization, run live with gcloud. The scope
+and the auth method are asked at the start of each session; nothing is
+tied to one client.
+
+It is a **Layer 2** skill: it uses `gcp-cli-connect` for the container.
+
+### What it checks
+
+- **IAM**: primitive roles in use, over-broad bindings, external members,
+  and user-managed service-account keys with their age.
+- **Public exposure**: firewall rules open to the internet, public
+  buckets, exposed Dataproc web UIs.
+- **Compute Engine identity**: which service account each VM runs as, its
+  roles and OAuth scopes, and who can take over a VM or its account.
+- **Audit logs** (last 30 days): `SetIamPolicy`, `setMetadata` and
+  `CreateServiceAccountKey` calls, including the signature of a VM's own
+  token being used through the metadata server.
+- **Billing**: whether the linked billing account has a budget.
+
+The result is a markdown report with findings by severity, where every
+finding cites the commands that support it. A check that fails for lack of
+permission is reported as a coverage gap, not as a clean result.
+
+### Case folder and command log
+
+Every command runs through `scripts/ejecutar.ps1`, which leaves a case
+folder an outside reviewer can use to reconstruct what was run:
+
+| In the case folder | Content |
+|---|---|
+| `cmds/NNN.sh` | The exact command |
+| `evidencia/NNN_<name>` | Its unmodified output, and `.err` for stderr |
+| `bitacora_comandos.md` | One entry per command: start and end time (UTC), exit code, output size and SHA-256 |
+| `analisis/*.py` | Copy of the analysis scripts used |
+
+Commands can run in parallel; failed commands stay in the log.
+`gcp-asset-graph` uses this same wrapper.
+
+### Requirements
+
+- The `gcp-cli-connect` skill, installed next to this one.
+- PowerShell 7 (`pwsh`) on the host, for the wrapper. It was tested on
+  Windows only.
+- An identity with read-only visibility of the scope (for example Viewer,
+  Security Reviewer and Logs Viewer).
+
+### Install
+
+```bash
+npx skills add chipx0r/gcp-ai-skills --skill gcp-cli-connect --skill gcp-security-audit -g
+```
+
+### Use
+
+Ask the agent, for example:
+
+- "Run a security audit on project `acme-prod` with the service-account
+  key at `C:\keys\acme.json`."
+- "Check the GCP security posture of folder `123456789` with my own Google
+  login."
+
+### Files
+
+All under [skills/gcp-security-audit](skills/gcp-security-audit):
+
+| File | Purpose |
+|---|---|
+| [SKILL.md](skills/gcp-security-audit/SKILL.md) | The skill: inputs, checks, case-folder rules, report format, safety rules |
+| [references/analysis-scripts.md](skills/gcp-security-audit/references/analysis-scripts.md) | Arguments, input and output of each analysis script, read only when needed |
+| [scripts/ejecutar.ps1](skills/gcp-security-audit/scripts/ejecutar.ps1) | Wrapper that runs a command in the container and logs it in the case folder |
+| [scripts/analisis/](skills/gcp-security-audit/scripts/analisis) | Nine Python scripts (standard library only) that summarize audit logs, Cloud Monitoring series, VM metadata and asset graphs |
+
+The scripts' messages, the wrapper's parameters and the case-folder names
+are in Spanish.
 
 ## License
 

@@ -67,7 +67,7 @@ APIs, grant roles or try broader scopes.
 
 The run folder is a **case folder**: every command of Steps 1 and 2 runs
 through the wrapper bundled with **`gcp-security-audit`**
-(`caso\ejecutar.ps1`, PowerShell 7), which keeps the exact command
+(`scripts\ejecutar.ps1`, PowerShell 7), which keeps the exact command
 (`cmds\NNN.sh`), its unmodified output with SHA-256 (`evidencia\NNN_*`) and
 a one-line timestamped entry in `bitacora_comandos.md`. Read the section
 "Case folder and command log (mandatory)" of
@@ -101,7 +101,7 @@ data mount, so earlier runs stay available for comparison.
 
 ```powershell
 $SkillDir = "$env:USERPROFILE\.claude\skills\gcp-asset-graph"
-$E        = "$env:USERPROFILE\.claude\skills\gcp-security-audit\caso\ejecutar.ps1"
+$E        = "$env:USERPROFILE\.claude\skills\gcp-security-audit\scripts\ejecutar.ps1"
 $ScopeFlag = "--folder=<id>"            # or --organization=<id> / --project=<id>
 $Run   = "folder-<id>-$(Get-Date -Format 'yyyyMMdd-HHmm')"
 $Caso  = "<host folder mounted at /data>\$Run"      # host path of the run folder
@@ -336,7 +336,7 @@ graph (or `gcp-security-audit`), run only when asked.
   client's folders.
 - Never delete earlier run folders; they are the baseline for comparisons.
 - Every command against GCP and the graph build run through
-  `gcp-security-audit`'s `caso\ejecutar.ps1`; never edit, renumber or delete
+  `gcp-security-audit`'s `scripts\ejecutar.ps1`; never edit, renumber or delete
   log entries, commands or evidence.
 - Follow every `gcp-cli-connect` safety rule (keys, OAuth codes, no
   `docker stop`/`rm` of the daemon container).
