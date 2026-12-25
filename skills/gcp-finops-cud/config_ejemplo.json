@@ -1,0 +1,14 @@
+{
+  "cliente": "ejemplo",
+  "contenedor": "cliente-daemon",
+  "proyecto_trabajo": "mi-proyecto-de-trabajo",
+  "montaje_host": "%TEMP%\\cliente-data",
+  "montaje_contenedor": "/data",
+  "candados": { "carpeta": "%TEMP%\\cliente-locks", "slots": 8 },
+  "valores": {
+    "TABLA_DETALLE": "mi-proyecto.mi_dataset.gcp_billing_export_resource_v1_XXXXXX",
+    "TABLA_PRECIOS": "mi-proyecto.mi_dataset.cloud_pricing_export",
+    "ZONA_PRECIOS": "Americas"
+  },
+  "archivos": { "CUENTAS_SQL": "sql/cuentas_vacio.sql" }
+}

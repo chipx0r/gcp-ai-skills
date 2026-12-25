@@ -13,6 +13,7 @@ can be installed on its own.
 | [gcp-security-audit](skills/gcp-security-audit) | Runs a read-only security-posture audit of a project, folder or organization with gcloud, and keeps a log of every command with its evidence |
 | [gcp-security-audit-graph](skills/gcp-security-audit-graph) | Audits an asset graph offline, with no calls to GCP, and writes a findings report by severity |
 | [gcp-abuse-review](skills/gcp-abuse-review) | Investigates a Google abuse notification (crypto mining or stolen Gemini/Vertex AI access) for a project and confirms or refutes it |
+| [gcp-finops-cud](skills/gcp-finops-cud) | Reviews Committed Use Discounts over the billing export in BigQuery, read-only: FinOps score, waste, always-on resources and a commitment proposal |
 
 More GCP skills will be added here over time.
 
@@ -398,6 +399,74 @@ Ask the agent, for example:
 | File | Purpose |
 |---|---|
 | [SKILL.md](skills/gcp-abuse-review/SKILL.md) | The whole skill: inputs, checks per surface, report format, safety rules |
+
+## gcp-finops-cud
+
+Reviews Committed Use Discounts (CUD) for a GCP reseller or organization,
+from the detailed billing export and the pricing export in BigQuery. The
+queries are already written; you choose the period and the client.
+
+It is a **Layer 2** skill: it runs `bq` in a container started with
+`gcp-cli-connect`. Each client adds a small configuration file with its
+own tables and container.
+
+The scripts, their parameters, the SQL comments and the CSV columns are in
+Spanish.
+
+### What it does
+
+- **FinOps score** per customer: CUD coverage times commitment utilization.
+- **Waste**: commitments, reservations and static IPs paid for and not
+  used, plus charges worth a review (snapshots, fixed network charges).
+- **Always-on resources**: one row per VM, Cloud SQL instance or network
+  appliance, with the savings a CUD would give. A local step groups
+  customers into large accounts and campaign tiers.
+- **Machine family against region**: whether each family has a CUD where
+  it runs.
+- **CUD by SKU** for one customer, with the stable base worth committing.
+- **Serverless potential**: which VMs could be evaluated for Cloud Run, and
+  the hourly profile of each Cloud Run service.
+- **Commitment proposal** from the minimum hourly usage, net of the
+  sustained use discount that is lost.
+
+Everything is read-only: each query must be a single `SELECT`, runs as a
+dry run first, and then with a cap on bytes billed. Results are local CSV
+files, with the exact query saved next to each one.
+
+### Requirements
+
+- The `gcp-cli-connect` skill and a running container with a session that
+  can read the billing and pricing tables.
+- The detailed billing export and `cloud_pricing_export` in BigQuery.
+- PowerShell 7 (`pwsh`) on the host. It was tested on Windows only.
+- Queries read tens of GiB each on a mid-size reseller; BigQuery bills
+  them to the working project.
+
+### Install
+
+```bash
+npx skills add chipx0r/gcp-ai-skills --skill gcp-cli-connect --skill gcp-finops-cud -g
+```
+
+### Use
+
+Copy `config_ejemplo.json`, fill in your container, working project and
+tables, and then ask the agent, for example:
+
+- "Run the always-on CUD review for 2026-11 with `C:\finops\acme.json`
+  and save the CSV files in `C:\finops\2026-11`."
+- "FinOps score and waste for last month."
+
+### Files
+
+| File | Purpose |
+|---|---|
+| [SKILL.md](skills/gcp-finops-cud/SKILL.md) | The skill: rules, configuration, period parameters, templates, flow |
+| [scripts/consultar.ps1](skills/gcp-finops-cud/scripts/consultar.ps1) | Builds a query from a template and runs it with `bq` in the container (dry run, or run to CSV) |
+| [scripts/analizar.ps1](skills/gcp-finops-cud/scripts/analizar.ps1) | Runs the local steps over downloaded CSV files in a single-use container with no network |
+| [scripts/finops_cud.py](skills/gcp-finops-cud/scripts/finops_cud.py) | Query rendering and the local analysis, Python standard library only |
+| [sql/](skills/gcp-finops-cud/sql) | Ten query templates and an empty billing-account map |
+| [config_ejemplo.json](skills/gcp-finops-cud/config_ejemplo.json) | Template of a client configuration |
 
 ## License
 
