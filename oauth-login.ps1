@@ -36,7 +36,8 @@
             URL once gcloud has printed it (waits up to ~3 min, polling
             every 5s).
   Complete- feeds a verification Code back to the waiting gcloud process and
-            returns the final result (waits up to ~10s), then cleans up the
+            returns the final result (waits up to ~15s, polling every 3s),
+            then cleans up the
             FIFO/output file inside the container.
   Status  - runs `gcloud auth list` in the container to show the active
             account.
@@ -115,8 +116,13 @@ echo STARTED
         }
         docker exec $ContainerName bash -c "cat /tmp/code.txt > $fifoPath; rm -f /tmp/code.txt" | Out-Null
 
-        Start-Sleep -Seconds 3
-        $result = docker exec $ContainerName cat $outPath
+        # Poll every 3s, up to ~15s, until gcloud reports success or an error.
+        $result = ""
+        for ($try = 0; $try -lt 5; $try++) {
+            Start-Sleep -Seconds 3
+            $result = (docker exec $ContainerName cat $outPath 2>$null) -join "`n"
+            if ($result -match "You are now logged in|ERROR") { break }
+        }
         docker exec $ContainerName bash -c "rm -f $fifoPath $outPath $scriptPath" | Out-Null
         Write-Output $result
     }

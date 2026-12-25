@@ -24,7 +24,7 @@
 #
 # Usage:
 #   oauth-login.sh start    <ContainerName>          # prints gcloud output with the login URL (waits up to ~3 min)
-#   oauth-login.sh complete <ContainerName> [<Code>] # feeds the code (argument, or stdin if omitted), prints the result
+#   oauth-login.sh complete <ContainerName> [<Code>] # feeds the code (argument, or stdin if omitted), prints the result (waits up to ~15s)
 #   oauth-login.sh status   <ContainerName>          # gcloud auth list
 #
 # Example:

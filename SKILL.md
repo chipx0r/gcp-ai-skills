@@ -8,8 +8,9 @@ description: >
   optional data mounts, and exactly one auth method (never both): a
   service-account key path (default) or interactive OAuth `gcloud auth login
   --no-launch-browser` (prints a URL for the user's browser). Handles
-  container create/reuse/restart, one-time auth, `docker exec` running, and
-  an optional concurrency-slot semaphore. Works on Windows hosts (PowerShell)
+  container create/reuse, auth once per container (created with `--rm`, so
+  credentials are discarded when it stops), `docker exec` running, and an
+  optional concurrency-slot semaphore. Works on Windows hosts (PowerShell)
   and macOS hosts (bash/zsh). Other skills (Layer 2, one per client, e.g.
   `acme-gcp-connect`) delegate here and layer client-specific container
   names/mounts on top. Trigger for "spin up a GCP docker connector", "create
@@ -22,7 +23,7 @@ license: MIT
 # GCP CLI Connect (Layer 1 — base mechanics)
 
 This is the reusable, credential-and-project-agnostic base layer for talking
-to Google Cloud through a single persistent
+to Google Cloud through a single long-running
 `gcr.io/google.com/cloudsdktool/google-cloud-cli:slim` Docker **daemon
 container**, instead of spinning up a fresh container per command. It does
 not know which client, GCP organization/project, or credential to use —
@@ -131,9 +132,10 @@ foreach ($m in $DataMountPoints) {
     $mountArgs += @("--mount", "type=bind,source=$($m.Host),target=$($m.Container)")
 }
 
-$state = docker inspect -f "{{.State.Running}}" $ContainerName 2>$null
+$null = docker inspect -f "{{.State.Running}}" $ContainerName 2>$null
 if ($LASTEXITCODE -ne 0) {
-    # Container doesn't exist yet — create it.
+    # Container doesn't exist (first use, or it was stopped and `--rm`
+    # removed it together with its credentials) — create it and authenticate.
     docker run --rm -d --name $ContainerName @mountArgs `
       gcr.io/google.com/cloudsdktool/google-cloud-cli:slim `
       sleep infinity
@@ -147,12 +149,8 @@ if ($LASTEXITCODE -ne 0) {
         # fails outright, and naive non-TTY workarounds silently hang/buffer.
         # Use oauth-login.ps1 (shipped alongside this skill) instead.
     }
-} elseif ($state -eq "false") {
-    # Exists but stopped — restart it (auth persists across a stop/start of
-    # the same container for both SA activation and OAuth login; only
-    # recreation requires re-authenticating).
-    docker start $ContainerName | Out-Null
 }
+# else: the container is already running and authenticated — reuse it.
 ```
 
 **macOS (bash/zsh):**
@@ -185,8 +183,9 @@ for m in "${DATA_MOUNT_POINTS[@]}"; do
     mount_args+=( --mount "type=bind,source=$host_dir,target=$container_dir" )
 done
 
-if ! running="$(docker inspect -f '{{.State.Running}}' "$CONTAINER_NAME" 2>/dev/null)"; then
-    # Container doesn't exist yet — create it.
+if ! docker inspect -f '{{.State.Running}}' "$CONTAINER_NAME" >/dev/null 2>&1; then
+    # Container doesn't exist (first use, or it was stopped and `--rm`
+    # removed it together with its credentials) — create it and authenticate.
     docker run --rm -d --name "$CONTAINER_NAME" "${mount_args[@]}" \
       gcr.io/google.com/cloudsdktool/google-cloud-cli:slim \
       sleep infinity
@@ -196,17 +195,29 @@ if ! running="$(docker inspect -f '{{.State.Running}}' "$CONTAINER_NAME" 2>/dev/
     fi
     # else: OAuth path — see "## Authorization (OAuth login)" below and use
     # oauth-login.sh; never `docker exec -it ... gcloud auth login`.
-elif [ "$running" = "false" ]; then
-    # Exists but stopped — restart it (auth persists across stop/start).
-    docker start "$CONTAINER_NAME" >/dev/null
 fi
+# else: the container is already running and authenticated — reuse it.
 ```
 
-For `bq`/`gsutil` commands under an OAuth-logged-in user (rather than a
-service account), also run `gcloud auth login --update-adc --no-launch-browser`
-if `bq`/client libraries need Application Default Credentials, since plain
-`gcloud auth login` alone only sets credentials for the `gcloud`/`gsutil` CLI
-paths that read the active gcloud config.
+**Credentials are ephemeral by design.** The container is created with
+`--rm`, so the activated identity (service-account activation or OAuth
+login) lives only in the running container's filesystem. Stopping the
+container, restarting Docker, or rebooting the host removes the container
+and its credentials with it; nothing is left behind in a stopped container
+or a volume. There is no "stopped" state to restart: the next call finds no
+container, creates a fresh one, and authenticates again — automatically
+with `ServiceAccountKeyPath`, or by repeating the interactive flow with
+`UseOAuthLogin`. Never drop `--rm`, and never mount a host directory or
+volume over `/root/.config/gcloud` to make the login survive.
+
+`gcloud`, `bq` and `gsutil` all use the container's active gcloud account,
+with either auth method — no Application Default Credentials (ADC) are
+needed for them, and neither auth path creates any. ADC only matters for
+code that runs inside the container through Google client libraries or
+third-party tools (e.g. a Python script using `google-cloud-bigquery`):
+those do not read the gcloud account. That case is outside this skill — the
+helper scripts run a plain `gcloud auth login --no-launch-browser` and do
+not set up ADC.
 
 ## Authorization (OAuth login)
 
@@ -253,7 +264,7 @@ $url = & "$SkillDir\oauth-login.ps1" -Action Start -ContainerName $ContainerName
 #    the verification code shown at the end. Never print the code itself to
 #    chat/output beyond what the user already typed.
 
-# 3. Complete the login with that code (waits up to ~10s, then cleans up the
+# 3. Complete the login with that code (waits up to ~15s, then cleans up the
 #    FIFO/output file inside the container):
 & "$SkillDir\oauth-login.ps1" -Action Complete -ContainerName $ContainerName -Code $verificationCode
 
@@ -433,8 +444,10 @@ concurrency, leaving headroom for manual sessions.
   (use `finally` in PowerShell; in bash/zsh run the cleanup unconditionally
   right after the command instead of chaining it with `&&`).
 - Never `docker stop`/`docker rm` a daemon container as part of a routine
-  command — it's a shared, long-lived resource. Only recreate it if `docker
-  inspect` shows it's genuinely gone.
+  command — it's a shared, long-lived resource, and stopping it deletes it
+  and its credentials (`--rm`), forcing a new login. Only recreate it if
+  `docker inspect` shows it's genuinely gone. Stop it on purpose only when
+  the user wants the credentials discarded.
 - If Docker isn't running, `ServiceAccountKeyPath` isn't valid, or the OAuth
   login flow can't complete interactively, report that plainly and ask the
   user rather than guessing.
