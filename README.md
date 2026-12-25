@@ -34,24 +34,36 @@ not hard-code a project, a credential or a container name. You, or a small
 
 ## Install
 
-Clone the repository into your personal skills folder. The folder must be
-named `gcp-cli-connect`, because the skill looks for its helper scripts
-there.
+The skill lives in [skills/gcp-cli-connect](skills/gcp-cli-connect); the
+rest of the repository (this README, the license) is not part of it.
+
+With the `skills` CLI, installed globally so it lands in your personal
+skills folder:
+
+```bash
+npx skills add chipx0r/gcp-cli-connect -g
+```
+
+Or by hand: clone the repository anywhere and copy only the skill folder
+into your personal skills folder. Keep the folder name `gcp-cli-connect`,
+because the skill looks for its helper scripts there. If an older copy is
+already installed, delete it first.
 
 Windows (PowerShell):
 
 ```powershell
-git clone https://github.com/chipx0r/gcp-cli-connect.git "$env:USERPROFILE\.claude\skills\gcp-cli-connect"
+git clone https://github.com/chipx0r/gcp-cli-connect.git
+Copy-Item gcp-cli-connect\skills\gcp-cli-connect "$env:USERPROFILE\.claude\skills\" -Recurse
 ```
 
 macOS or Linux:
 
 ```bash
-git clone https://github.com/chipx0r/gcp-cli-connect.git "$HOME/.claude/skills/gcp-cli-connect"
+git clone https://github.com/chipx0r/gcp-cli-connect.git
+cp -R gcp-cli-connect/skills/gcp-cli-connect "$HOME/.claude/skills/"
 ```
 
-Start a new agent session afterwards so the skill is picked up. To update,
-run `git pull` in that folder.
+Start a new agent session afterwards so the skill is picked up.
 
 ## Use
 
@@ -76,15 +88,17 @@ The skill needs:
 For a client you work with often, write a Layer 2 skill that fixes these
 values (container name, mounts, default key path, default project) and
 delegates everything else here. The full contract is in the last section of
-[SKILL.md](SKILL.md).
+[SKILL.md](skills/gcp-cli-connect/SKILL.md).
 
 ## Files
 
+All under [skills/gcp-cli-connect](skills/gcp-cli-connect):
+
 | File | Purpose |
 |---|---|
-| [SKILL.md](SKILL.md) | The skill: steps, snippets for both hosts, safety rules, contract |
-| [scripts/oauth-login.ps1](scripts/oauth-login.ps1) | OAuth login helper for Windows |
-| [scripts/oauth-login.sh](scripts/oauth-login.sh) | OAuth login helper for macOS and Linux |
+| [SKILL.md](skills/gcp-cli-connect/SKILL.md) | The skill: steps, snippets for both hosts, safety rules, contract |
+| [scripts/oauth-login.ps1](skills/gcp-cli-connect/scripts/oauth-login.ps1) | OAuth login helper for Windows |
+| [scripts/oauth-login.sh](skills/gcp-cli-connect/scripts/oauth-login.sh) | OAuth login helper for macOS and Linux |
 
 ## Security notes
 
