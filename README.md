@@ -1,15 +1,73 @@
-# gcp-cli-connect
+# gcp-ai-skills
 
-An agent skill (Claude Code `SKILL.md` format) that runs any gcloud-family
-command — `gcloud`, `bq`, `gsutil` — against any GCP organization or project
-through one long-running Docker container, instead of installing the Google
-Cloud SDK on the host or starting a new container per command.
+Agent skills (Claude Code `SKILL.md` format) for working with Google Cloud
+Platform. Each skill is a self-contained folder under [skills](skills) and
+can be installed on its own.
+
+## Skills
+
+| Skill | What it does |
+|---|---|
+| [gcp-cli-connect](skills/gcp-cli-connect) | Runs any gcloud-family command (`gcloud`, `bq`, `gsutil`) against any GCP organization or project through one long-running Docker container |
+
+More GCP skills will be added here over time.
+
+## Requirements
+
+- An agent that loads `SKILL.md` skills, such as Claude Code.
+- Whatever each skill lists in its own section below.
+
+## Install
+
+Only the folders under [skills](skills) are skills; the rest of the
+repository (this README, the license) is not installed.
+
+With the `skills` CLI, pick one skill by name. `-g` installs it in your
+personal skills folder instead of the current project:
+
+```bash
+npx skills add chipx0r/gcp-ai-skills --skill gcp-cli-connect -g
+```
+
+To see what the repository offers without installing anything:
+
+```bash
+npx skills add chipx0r/gcp-ai-skills --list
+```
+
+Or by hand: clone the repository anywhere and copy the skill folder you
+want into your personal skills folder. Keep the folder name unchanged,
+because a skill looks for its helper scripts there. If an older copy is
+already installed, delete it first.
+
+Windows (PowerShell):
+
+```powershell
+git clone https://github.com/chipx0r/gcp-ai-skills.git
+Copy-Item gcp-ai-skills\skills\gcp-cli-connect "$env:USERPROFILE\.claude\skills\" -Recurse
+```
+
+macOS or Linux:
+
+```bash
+git clone https://github.com/chipx0r/gcp-ai-skills.git
+cp -R gcp-ai-skills/skills/gcp-cli-connect "$HOME/.claude/skills/"
+```
+
+Start a new agent session afterwards so the skill is picked up.
+
+## gcp-cli-connect
+
+Runs any gcloud-family command — `gcloud`, `bq`, `gsutil` — against any GCP
+organization or project through one long-running Docker container, instead
+of installing the Google Cloud SDK on the host or starting a new container
+per command.
 
 It is a **base layer**: it knows the mechanics, not your clients. It does
 not hard-code a project, a credential or a container name. You, or a small
 "Layer 2" skill you write per client, supply those.
 
-## What it does
+### What it does
 
 - Creates or reuses a `google-cloud-cli:slim` daemon container
   (`sleep infinity`) and runs commands in it with `docker exec`.
@@ -25,47 +83,13 @@ not hard-code a project, a credential or a container name. You, or a small
 - Optionally caps concurrent commands with a lock-file semaphore.
 - Works on Windows (PowerShell) and on macOS or Linux (bash/zsh).
 
-## Requirements
+### Requirements
 
 - Docker, with its daemon running (Docker Desktop, Colima, OrbStack, …).
-- An agent that loads `SKILL.md` skills, such as Claude Code.
 - A service-account JSON key file, or a Google account you can sign in with
   from a browser.
 
-## Install
-
-The skill lives in [skills/gcp-cli-connect](skills/gcp-cli-connect); the
-rest of the repository (this README, the license) is not part of it.
-
-With the `skills` CLI, installed globally so it lands in your personal
-skills folder:
-
-```bash
-npx skills add chipx0r/gcp-cli-connect -g
-```
-
-Or by hand: clone the repository anywhere and copy only the skill folder
-into your personal skills folder. Keep the folder name `gcp-cli-connect`,
-because the skill looks for its helper scripts there. If an older copy is
-already installed, delete it first.
-
-Windows (PowerShell):
-
-```powershell
-git clone https://github.com/chipx0r/gcp-cli-connect.git
-Copy-Item gcp-cli-connect\skills\gcp-cli-connect "$env:USERPROFILE\.claude\skills\" -Recurse
-```
-
-macOS or Linux:
-
-```bash
-git clone https://github.com/chipx0r/gcp-cli-connect.git
-cp -R gcp-cli-connect/skills/gcp-cli-connect "$HOME/.claude/skills/"
-```
-
-Start a new agent session afterwards so the skill is picked up.
-
-## Use
+### Use
 
 Ask the agent for what you need and say which auth method to use, for
 example:
@@ -90,7 +114,7 @@ values (container name, mounts, default key path, default project) and
 delegates everything else here. The full contract is in the last section of
 [SKILL.md](skills/gcp-cli-connect/SKILL.md).
 
-## Files
+### Files
 
 All under [skills/gcp-cli-connect](skills/gcp-cli-connect):
 
@@ -100,7 +124,7 @@ All under [skills/gcp-cli-connect](skills/gcp-cli-connect):
 | [scripts/oauth-login.ps1](skills/gcp-cli-connect/scripts/oauth-login.ps1) | OAuth login helper for Windows |
 | [scripts/oauth-login.sh](skills/gcp-cli-connect/scripts/oauth-login.sh) | OAuth login helper for macOS and Linux |
 
-## Security notes
+### Security notes
 
 - The skill tells the agent never to print key files, verification codes or
   access tokens.
