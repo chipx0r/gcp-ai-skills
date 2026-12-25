@@ -12,6 +12,7 @@ can be installed on its own.
 | [gcp-asset-graph](skills/gcp-asset-graph) | Builds an offline JSON graph of the assets and IAM policies of an organization, folder or project from Cloud Asset Inventory |
 | [gcp-security-audit](skills/gcp-security-audit) | Runs a read-only security-posture audit of a project, folder or organization with gcloud, and keeps a log of every command with its evidence |
 | [gcp-security-audit-graph](skills/gcp-security-audit-graph) | Audits an asset graph offline, with no calls to GCP, and writes a findings report by severity |
+| [gcp-abuse-review](skills/gcp-abuse-review) | Investigates a Google abuse notification (crypto mining or stolen Gemini/Vertex AI access) for a project and confirms or refutes it |
 
 More GCP skills will be added here over time.
 
@@ -340,6 +341,63 @@ All under [skills/gcp-security-audit-graph](skills/gcp-security-audit-graph):
 |---|---|
 | [SKILL.md](skills/gcp-security-audit-graph/SKILL.md) | The skill: inputs, how to run the audit, what the report contains, safety rules |
 | [scripts/audit_graph.py](skills/gcp-security-audit-graph/scripts/audit_graph.py) | The audit, Python standard library only |
+
+## gcp-abuse-review
+
+Handles Google's "we detected abusive activity in one of your projects"
+notifications. It does not trust the email: it checks the project number
+and billing account against live project data, and then looks for the
+actual source instead of assuming one.
+
+It is a **Layer 2** skill: it uses `gcp-cli-connect` for the container and
+the wrapper and analysis scripts of `gcp-security-audit`.
+
+### What it does
+
+- **Confirms the notice**: the project number and billing account in the
+  email must match the real project. If they do not, it stops.
+- **Looks for a miner** on every surface that can run one: Compute Engine
+  (CPU usage around the detection time, coarse first and finer only if
+  needed), GKE, Cloud Run, App Engine and Dataflow.
+- **Looks for stolen AI access** ("LLMjacking"): whether the Gemini and
+  Vertex AI APIs are enabled, request volume and which credential made the
+  calls, and API keys with no restriction.
+- **Checks what a compromised VM could do**: the service account, roles
+  and scopes of each instance, and what that account did in the window.
+- **Reviews the audit logs**: instances created or deleted at the
+  detection time, and the history of IAM grants.
+- **Reports** each surface as ruled out or flagged, citing the commands
+  that support it. Security Command Center is an optional last step.
+
+All checks are read-only. Remediation is left to you.
+
+### Requirements
+
+- The `gcp-cli-connect` and `gcp-security-audit` skills, installed next to
+  this one. Without the wrapper of `gcp-security-audit` the skill stops.
+- PowerShell 7 (`pwsh`) on the host. It was tested on Windows only.
+- From the notification email: project number, billing account ID and
+  detection time.
+
+### Install
+
+```bash
+npx skills add chipx0r/gcp-ai-skills --skill gcp-cli-connect --skill gcp-security-audit --skill gcp-abuse-review -g
+```
+
+### Use
+
+Ask the agent, for example:
+
+- "I got an abuse email about crypto mining for project number
+  `123456789012`, billing account `000000-AAAAAA-000000`, detected on
+  2026-01-15 03:45 PST. Verify it with my own Google login."
+
+### Files
+
+| File | Purpose |
+|---|---|
+| [SKILL.md](skills/gcp-abuse-review/SKILL.md) | The whole skill: inputs, checks per surface, report format, safety rules |
 
 ## License
 
