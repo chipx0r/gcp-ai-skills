@@ -15,7 +15,8 @@ can be installed on its own.
 | [gcp-abuse-review](skills/gcp-abuse-review) | Investigates a Google abuse notification (crypto mining or stolen Gemini/Vertex AI access) for a project and confirms or refutes it |
 | [gcp-finops-cud](skills/gcp-finops-cud) | Reviews Committed Use Discounts over the billing export in BigQuery, read-only: FinOps score, waste, always-on resources and a commitment proposal |
 
-More GCP skills will be added here over time.
+More GCP skills will be added here over time. The AWS counterparts are in
+[chipx0r/aws-ai-skills](https://github.com/chipx0r/aws-ai-skills).
 
 ## Requirements
 
