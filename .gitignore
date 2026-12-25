@@ -1,0 +1,25 @@
+# Local agent installation targets (avoid committing symlinks when testing locally)
+.agent/
+.agents/
+.claude/
+.cursor/
+.gemini/
+.opencode/
+.codex/
+skills-lock.json
+
+# OS & Editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Environment & logs
+.env
+.env*.local
+*.log
+
+# Node / script dependencies (if your skill includes helper scripts)
+node_modules/
+__pycache__/
+*.pyc
