@@ -11,6 +11,7 @@ can be installed on its own.
 | [gcp-cli-connect](skills/gcp-cli-connect) | Runs any gcloud-family command (`gcloud`, `bq`, `gsutil`) against any GCP organization or project through one long-running Docker container |
 | [gcp-asset-graph](skills/gcp-asset-graph) | Builds an offline JSON graph of the assets and IAM policies of an organization, folder or project from Cloud Asset Inventory |
 | [gcp-security-audit](skills/gcp-security-audit) | Runs a read-only security-posture audit of a project, folder or organization with gcloud, and keeps a log of every command with its evidence |
+| [gcp-security-audit-graph](skills/gcp-security-audit-graph) | Audits an asset graph offline, with no calls to GCP, and writes a findings report by severity |
 
 More GCP skills will be added here over time.
 
@@ -278,6 +279,67 @@ All under [skills/gcp-security-audit](skills/gcp-security-audit):
 
 The scripts' messages, the wrapper's parameters and the case-folder names
 are in Spanish.
+
+## gcp-security-audit-graph
+
+Audits a graph already built by `gcp-asset-graph`. It makes no calls to
+GCP: every finding comes from `grafo_maestro_auditado.json`, and one run
+covers every project in the graph.
+
+It is a **Layer 3** skill: it works on the output of `gcp-asset-graph`.
+
+### What it reports
+
+- **Network exposure**: firewalls open to the internet and the sensitive
+  ports they expose, instances with a public IP and the rules that reach
+  them, public Cloud SQL, GKE with a public control plane.
+- **Buckets**: public by IAM, or without public access prevention.
+- **IAM**: every primitive role in use and on which resource, service
+  accounts and users with owner or editor, members of external domains,
+  and which account each VM, instance template and GKE node pool runs as.
+- **Keys**: user-managed service-account keys by age, and API keys with no
+  restriction.
+- **Topology and hygiene**: inactive or one-way VPC peerings, rules of one
+  environment that accept ranges of another, CIDR overlaps, expiring SSL
+  certificates, unused reserved IPs.
+- **Changes** against an earlier graph of the same scope.
+
+The report is a Markdown file in Spanish, `auditoria_grafo.md`, written
+next to the graph. It lists what the graph could not show as coverage
+gaps. A finding describes the moment the graph was built; whether a key or
+a role was actually used is a question for `gcp-security-audit`.
+
+### Requirements
+
+- A graph built by `gcp-asset-graph`.
+- Python 3.9 or later. The container of `gcp-cli-connect` already has it,
+  so the host needs none.
+- Recommended: the `gcp-security-audit` skill and PowerShell 7 (`pwsh`),
+  to log the run in the graph's folder.
+
+### Install
+
+```bash
+npx skills add chipx0r/gcp-ai-skills --skill gcp-cli-connect --skill gcp-security-audit --skill gcp-asset-graph --skill gcp-security-audit-graph -g
+```
+
+### Use
+
+Ask the agent, for example:
+
+- "Run the security audit over the asset graph in
+  `C:\cases\acme\folder-123456789-20260105-1030`. Our own domain is
+  `acme.com`."
+- "Compara el grafo de hoy contra el del mes pasado."
+
+### Files
+
+All under [skills/gcp-security-audit-graph](skills/gcp-security-audit-graph):
+
+| File | Purpose |
+|---|---|
+| [SKILL.md](skills/gcp-security-audit-graph/SKILL.md) | The skill: inputs, how to run the audit, what the report contains, safety rules |
+| [scripts/audit_graph.py](skills/gcp-security-audit-graph/scripts/audit_graph.py) | The audit, Python standard library only |
 
 ## License
 
