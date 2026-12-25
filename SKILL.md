@@ -64,7 +64,7 @@ snippets — use the one for the host you are running on, never mix them:
 | | Windows | macOS |
 |---|---|---|
 | Shell | PowerShell | bash or zsh (snippets work in both; macOS bash is 3.2) |
-| OAuth helper | `oauth-login.ps1` | `oauth-login.sh` |
+| OAuth helper | `scripts\oauth-login.ps1` | `scripts/oauth-login.sh` |
 | Temp base dir | `$env:TEMP` | `${TMPDIR:-/tmp}` (strip the trailing `/`) |
 | Skill directory | `$env:USERPROFILE\.claude\skills\gcp-cli-connect` | `$HOME/.claude/skills/gcp-cli-connect` |
 
@@ -147,7 +147,7 @@ if ($LASTEXITCODE -ne 0) {
         # `docker exec -it $ContainerName gcloud auth login --no-launch-browser`
         # here: there is no real TTY available in this environment, so `-it`
         # fails outright, and naive non-TTY workarounds silently hang/buffer.
-        # Use oauth-login.ps1 (shipped alongside this skill) instead.
+        # Use scripts\oauth-login.ps1 (shipped with this skill) instead.
     }
 }
 # else: the container is already running and authenticated — reuse it.
@@ -194,7 +194,7 @@ if ! docker inspect -f '{{.State.Running}}' "$CONTAINER_NAME" >/dev/null 2>&1; t
         docker exec "$CONTAINER_NAME" gcloud auth activate-service-account --key-file=/tmp/key.json --quiet
     fi
     # else: OAuth path — see "## Authorization (OAuth login)" below and use
-    # oauth-login.sh; never `docker exec -it ... gcloud auth login`.
+    # scripts/oauth-login.sh; never `docker exec -it ... gcloud auth login`.
 fi
 # else: the container is already running and authenticated — reuse it.
 ```
@@ -222,9 +222,9 @@ not set up ADC.
 ## Authorization (OAuth login)
 
 When the caller chose `UseOAuthLogin`, use the bundled helper script (in
-this skill's directory) — `oauth-login.ps1` on Windows, `oauth-login.sh` on
-macOS — to drive `gcloud auth login
---no-launch-browser` inside the container. **Do not** attempt
+this skill's `scripts` subfolder) — `oauth-login.ps1` on Windows,
+`oauth-login.sh` on macOS — to drive `gcloud auth login --no-launch-browser`
+inside the container. **Do not** attempt
 `docker exec -it $ContainerName gcloud auth login --no-launch-browser`
 directly, and do not try to pipe a verification code back through
 `docker exec -i` from the host — neither works reliably here:
@@ -258,7 +258,7 @@ container.
 $SkillDir = "$env:USERPROFILE\.claude\skills\gcp-cli-connect"
 
 # 1. Start the flow and get the URL (waits up to ~3 min for gcloud to print it):
-$url = & "$SkillDir\oauth-login.ps1" -Action Start -ContainerName $ContainerName
+$url = & "$SkillDir\scripts\oauth-login.ps1" -Action Start -ContainerName $ContainerName
 
 # 2. Show $url to the user and ask them to open it, sign in, and paste back
 #    the verification code shown at the end. Never print the code itself to
@@ -266,10 +266,10 @@ $url = & "$SkillDir\oauth-login.ps1" -Action Start -ContainerName $ContainerName
 
 # 3. Complete the login with that code (waits up to ~15s, then cleans up the
 #    FIFO/output file inside the container):
-& "$SkillDir\oauth-login.ps1" -Action Complete -ContainerName $ContainerName -Code $verificationCode
+& "$SkillDir\scripts\oauth-login.ps1" -Action Complete -ContainerName $ContainerName -Code $verificationCode
 
 # 4. Confirm the active account:
-& "$SkillDir\oauth-login.ps1" -Action Status -ContainerName $ContainerName
+& "$SkillDir\scripts\oauth-login.ps1" -Action Status -ContainerName $ContainerName
 ```
 
 **macOS (bash/zsh):**
@@ -278,7 +278,7 @@ $url = & "$SkillDir\oauth-login.ps1" -Action Start -ContainerName $ContainerName
 SKILL_DIR="$HOME/.claude/skills/gcp-cli-connect"
 
 # 1. Start the flow and get the URL (waits up to ~3 min for gcloud to print it):
-url_output="$(bash "$SKILL_DIR/oauth-login.sh" start "$CONTAINER_NAME")"
+url_output="$(bash "$SKILL_DIR/scripts/oauth-login.sh" start "$CONTAINER_NAME")"
 
 # 2. Show the URL in $url_output to the user and ask them to open it, sign
 #    in, and paste back the verification code shown at the end. Never print
@@ -286,10 +286,10 @@ url_output="$(bash "$SKILL_DIR/oauth-login.sh" start "$CONTAINER_NAME")"
 
 # 3. Complete the login with that code (waits up to ~15s, then cleans up the
 #    FIFO/output file inside the container):
-bash "$SKILL_DIR/oauth-login.sh" complete "$CONTAINER_NAME" "$verification_code"
+bash "$SKILL_DIR/scripts/oauth-login.sh" complete "$CONTAINER_NAME" "$verification_code"
 
 # 4. Confirm the active account:
-bash "$SKILL_DIR/oauth-login.sh" status "$CONTAINER_NAME"
+bash "$SKILL_DIR/scripts/oauth-login.sh" status "$CONTAINER_NAME"
 ```
 
 Calling the script through `bash` means it does not need the executable bit.
