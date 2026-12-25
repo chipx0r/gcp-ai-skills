@@ -121,6 +121,7 @@ All under [skills/gcp-cli-connect](skills/gcp-cli-connect):
 | File | Purpose |
 |---|---|
 | [SKILL.md](skills/gcp-cli-connect/SKILL.md) | The skill: steps, snippets for both hosts, safety rules, contract |
+| [references/concurrency-semaphore.md](skills/gcp-cli-connect/references/concurrency-semaphore.md) | Optional lock-file semaphore, read only when it is used |
 | [scripts/oauth-login.ps1](skills/gcp-cli-connect/scripts/oauth-login.ps1) | OAuth login helper for Windows |
 | [scripts/oauth-login.sh](skills/gcp-cli-connect/scripts/oauth-login.sh) | OAuth login helper for macOS and Linux |
 
