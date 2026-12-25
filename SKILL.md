@@ -5,15 +5,13 @@ description: >
   long-running `google-cloud-cli` Docker daemon container (`sleep infinity`,
   reused across calls) running any gcloud-family command (`gcloud`, `bq`,
   `gsutil`) against any GCP org/project. Callers supply a container name,
-  optional data mounts, and exactly one auth method (never both): a
-  service-account key path (default) or interactive OAuth `gcloud auth login
-  --no-launch-browser` (prints a URL for the user's browser). Handles
-  container create/reuse, auth once per container (created with `--rm`, so
-  credentials are discarded when it stops), `docker exec` running, and an
-  optional concurrency-slot semaphore. Works on Windows hosts (PowerShell)
-  and macOS hosts (bash/zsh). Other skills (Layer 2, one per client, e.g.
-  `acme-gcp-connect`) delegate here and layer client-specific container
-  names/mounts on top. Trigger for "spin up a GCP docker connector", "create
+  optional data mounts, and exactly one auth method: a service-account key
+  path (default) or interactive OAuth `gcloud auth login
+  --no-launch-browser`. Handles container create/reuse, one-time auth
+  (`--rm`: credentials are discarded when it stops), `docker exec` running,
+  and an optional concurrency-slot semaphore. Works on Windows (PowerShell)
+  and macOS (bash/zsh). Other skills (Layer 2, e.g. `acme-gcp-connect`)
+  delegate here and layer client-specific container names/mounts on top. Trigger for "spin up a GCP docker connector", "create
   a gcloud daemon container", "set up a GCP CLI container for client X", or
   "connect to GCP with my own Google login instead of a service account".
 argument-hint: "[ServiceAccountKeyPath XOR UseOAuthLogin, ContainerName, optional DataMountPoints]"
