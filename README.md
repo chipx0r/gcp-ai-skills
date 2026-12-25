@@ -9,6 +9,7 @@ can be installed on its own.
 | Skill | What it does |
 |---|---|
 | [gcp-cli-connect](skills/gcp-cli-connect) | Runs any gcloud-family command (`gcloud`, `bq`, `gsutil`) against any GCP organization or project through one long-running Docker container |
+| [gcp-asset-graph](skills/gcp-asset-graph) | Builds an offline JSON graph of the assets and IAM policies of an organization, folder or project from Cloud Asset Inventory |
 
 More GCP skills will be added here over time.
 
@@ -136,6 +137,68 @@ All under [skills/gcp-cli-connect](skills/gcp-cli-connect):
   tokens. To discard a login, stop the container.
 - The skill tells the agent to stay read-only unless you explicitly ask for
   a write.
+
+## gcp-asset-graph
+
+Takes a Cloud Asset Inventory snapshot of one organization, folder or
+project and turns it into a single JSON graph. Once built, the graph can be
+queried offline, with no GCP credentials, and compared between dates.
+
+It is a **Layer 2** skill: it uses `gcp-cli-connect` for the container and
+adds the extraction commands and a normalizer script.
+
+### What it does
+
+- Extracts resources and IAM policies with read-only `gcloud asset list`
+  into a folder mounted in the container. For very large scopes it can use
+  `gcloud asset export` to a bucket you name, only if you ask for it.
+- Runs `build_graph.py` inside the container, with the Python that gcloud
+  bundles (standard library only), to write two files:
+  - `grafo_maestro_auditado.json`: one node per asset, with its normalized
+    configuration and the IAM bindings set directly on it. The first
+    element is a header with the generation date, the scope and the
+    SHA-256 of the extraction files.
+  - `analisis_cruce_service_accounts.json`: for each service account, its
+    user-managed keys and every role it holds on any resource.
+- Never stores secret values: instance metadata is reduced to key names and
+  known security flags, and no key material is kept.
+- Checks that the IAM extraction is complete and exits with code 3 when an
+  active project came without a policy.
+
+### Requirements
+
+- The `gcp-cli-connect` skill, installed next to this one.
+- An identity with `roles/cloudasset.viewer` on the scope.
+- Optional: the `gcp-security-audit` skill, whose wrapper keeps a
+  timestamped log of every command. It is not in this repository yet;
+  without it the skill still works, with no command log, and says so.
+
+### Install
+
+```bash
+npx skills add chipx0r/gcp-ai-skills --skill gcp-cli-connect --skill gcp-asset-graph -g
+```
+
+### Use
+
+Ask the agent, for example:
+
+- "Build the GCP asset graph of folder `123456789` with the service-account
+  key at `C:\keys\acme.json`, and save it under `C:\cases\acme`."
+- "Construye el grafo maestro de la organización `123456789` con mi login
+  de Google."
+
+### Files
+
+All under [skills/gcp-asset-graph](skills/gcp-asset-graph):
+
+| File | Purpose |
+|---|---|
+| [SKILL.md](skills/gcp-asset-graph/SKILL.md) | The skill: inputs, extraction and build steps, output format, safety rules |
+| [scripts/build_graph.py](skills/gcp-asset-graph/scripts/build_graph.py) | Normalizer that builds the graph and the service-account cross-reference |
+| [asset-types.txt](skills/gcp-asset-graph/asset-types.txt) | Default asset types to extract, one per line |
+
+The script's messages and the output file names are in Spanish.
 
 ## License
 
