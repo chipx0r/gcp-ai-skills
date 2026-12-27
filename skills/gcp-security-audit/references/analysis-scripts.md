@@ -1,10 +1,11 @@
 # Bundled analysis scripts
 
 Reference for the scripts in `scripts\analisis` of the `gcp-security-audit`
-skill. `ejecutar.ps1` copies them into the case folder's `analisis\` on its
-first call. They run inside the container with gcloud's bundled Python,
-always as a `-Comando` of `ejecutar.ps1` (see "Bundled analysis scripts" in
-`SKILL.md` for the call pattern). None of them writes to GCP;
+skill. `ejecutar.ps1` (or `ejecutar.sh` on macOS/Linux) copies them into the
+case folder's `analisis\` on its first call. They run inside the container
+with gcloud's bundled Python, always as a `-Comando` of `ejecutar.ps1` or a
+`--comando` of `ejecutar.sh` (see "Bundled analysis scripts" in `SKILL.md`
+for the call pattern). None of them writes to GCP;
 `series_monitoring.py` is the only one that calls it.
 
 ## Arguments, input and output
