@@ -77,6 +77,8 @@ not hard-code a project, a credential or a container name. You, or a small
 
 - Creates or reuses a `google-cloud-cli:slim` daemon container
   (`sleep infinity`) and runs commands in it with `docker exec`.
+- Does all of that with one script per host, same contract:
+  `connect.ps1` on Windows and `connect.sh` on macOS and Linux.
 - Authenticates once per container, with exactly one of two methods:
   - a **service-account key file**, mounted read-only (default, unattended);
   - an **interactive OAuth login** as your own Google account. The bundled
@@ -86,8 +88,10 @@ not hard-code a project, a credential or a container name. You, or a small
   stopping it, or restarting Docker or the host, discards the login.
 - Keeps clients **isolated**: one container name and one set of mount
   directories per client, never shared.
+- Can check that the active account is the expected one, and set a quota
+  project for APIs that need one with user credentials.
 - Optionally caps concurrent commands with a lock-file semaphore.
-- Works on Windows (PowerShell) and on macOS or Linux (bash/zsh).
+- Works on Windows (PowerShell 7) and on macOS or Linux (bash/zsh).
 
 ### Requirements
 
@@ -113,6 +117,8 @@ The skill needs:
 | `ServiceAccountKeyPath` **or** `UseOAuthLogin` | yes, exactly one | How to authenticate |
 | `ContainerName` | yes | Daemon container name, unique per client |
 | `DataMountPoints` | no | Host/container folder pairs for query files and other data |
+| `ExpectedAccount` | no | Stop if the container is authenticated as a different account |
+| `QuotaProject` | no | Quota project, for OAuth with Asset Inventory, Security Command Center or Recommender |
 | `LockDir`, `MaxSlots` | no | Enables the concurrency semaphore |
 
 For a client you work with often, write a Layer 2 skill that fixes these
@@ -128,6 +134,8 @@ All under [skills/gcp-cli-connect](skills/gcp-cli-connect):
 |---|---|
 | [SKILL.md](skills/gcp-cli-connect/SKILL.md) | The skill: steps, snippets for both hosts, safety rules, contract |
 | [references/concurrency-semaphore.md](skills/gcp-cli-connect/references/concurrency-semaphore.md) | Optional lock-file semaphore, read only when it is used |
+| [scripts/connect.ps1](skills/gcp-cli-connect/scripts/connect.ps1) | Creates or reuses the container and authenticates it, on Windows |
+| [scripts/connect.sh](skills/gcp-cli-connect/scripts/connect.sh) | The same, on macOS and Linux |
 | [scripts/oauth-login.ps1](skills/gcp-cli-connect/scripts/oauth-login.ps1) | OAuth login helper for Windows |
 | [scripts/oauth-login.sh](skills/gcp-cli-connect/scripts/oauth-login.sh) | OAuth login helper for macOS and Linux |
 
@@ -226,15 +234,38 @@ It is a **Layer 2** skill: it uses `gcp-cli-connect` for the container.
   `CreateServiceAccountKey` calls, including the signature of a VM's own
   token being used through the metadata server.
 - **Billing**: whether the linked billing account has a budget.
+- **Native services and more**: Security Command Center findings, IAM
+  Recommender, IAM inherited from folders and the organization, Cloud SQL,
+  GKE and eight baseline organization policies.
 
 The result is a markdown report with findings by severity, where every
 finding cites the commands that support it. A check that fails for lack of
 permission is reported as a coverage gap, not as a clean result.
 
+### Scripted baseline
+
+One script runs the standard audit end to end — `scripts/run.ps1` on
+Windows, `scripts/run.sh` on macOS and Linux, same parameters and same
+output. It connects, lists the active projects of the scope, and collects
+and analyzes each one **inside the container**, so the host needs no
+Python. Per project it writes:
+
+- the report, in Spanish, with a coverage matrix;
+- the list of every call made, with start and end time, exit code, SHA-256
+  and the exact command;
+- an enriched copy with a prioritized action plan, an explanation and a
+  remediation example per finding type, and the role needed to close each
+  coverage gap;
+- for more than one project, a summary with the findings that repeat.
+
+Values of instance and project metadata (startup scripts can hold secrets)
+are removed inside the container before anything is saved.
+
 ### Case folder and command log
 
-Every command runs through `scripts/ejecutar.ps1`, which leaves a case
-folder an outside reviewer can use to reconstruct what was run:
+Anything beyond the baseline (a follow-up check, an investigation) runs
+through `scripts/ejecutar.ps1` or `scripts/ejecutar.sh`, which leaves a
+case folder an outside reviewer can use to reconstruct what was run:
 
 | In the case folder | Content |
 |---|---|
@@ -246,11 +277,17 @@ folder an outside reviewer can use to reconstruct what was run:
 Commands can run in parallel; failed commands stay in the log.
 `gcp-asset-graph` uses this same wrapper.
 
+Before running a command, the wrapper checks it with a read-only guard:
+every `gcloud`, `gsutil` or `bq` call must end in a known read verb, and
+anything else is refused and logged without running. The guard is a safety
+net against mistakes; the control is a read-only audit identity.
+
 ### Requirements
 
 - The `gcp-cli-connect` skill, installed next to this one.
-- PowerShell 7 (`pwsh`) on the host, for the wrapper. It was tested on
-  Windows only.
+- Windows: PowerShell 7 (`pwsh`). macOS or Linux: bash (3.2 or later).
+  The scripts were run on Windows and on Linux (WSL 2); the macOS path
+  uses the same bash scripts and has not been run on a Mac yet.
 - An identity with read-only visibility of the scope (for example Viewer,
   Security Reviewer and Logs Viewer).
 
@@ -277,7 +314,12 @@ All under [skills/gcp-security-audit](skills/gcp-security-audit):
 |---|---|
 | [SKILL.md](skills/gcp-security-audit/SKILL.md) | The skill: inputs, checks, case-folder rules, report format, safety rules |
 | [references/analysis-scripts.md](skills/gcp-security-audit/references/analysis-scripts.md) | Arguments, input and output of each analysis script, read only when needed |
-| [scripts/ejecutar.ps1](skills/gcp-security-audit/scripts/ejecutar.ps1) | Wrapper that runs a command in the container and logs it in the case folder |
+| [references/baseline.md](skills/gcp-security-audit/references/baseline.md) | What the scripted baseline collects, coverage statuses, severity rules, tunables, roles, and how to test it |
+| [scripts/run.ps1](skills/gcp-security-audit/scripts/run.ps1), [scripts/run.sh](skills/gcp-security-audit/scripts/run.sh) | The scripted baseline, for Windows and for macOS/Linux |
+| [scripts/linea_base/](skills/gcp-security-audit/scripts/linea_base) | What runs inside the container: collector, metadata sanitizer, analyzer, enriched report and summary |
+| [scripts/ejecutar.ps1](skills/gcp-security-audit/scripts/ejecutar.ps1), [scripts/ejecutar.sh](skills/gcp-security-audit/scripts/ejecutar.sh) | Wrapper that runs a command in the container and logs it in the case folder, for Windows and for macOS/Linux |
+| [scripts/guard.py](skills/gcp-security-audit/scripts/guard.py) | Read-only guard the wrapper applies to every command |
+| [scripts/pruebas/](skills/gcp-security-audit/scripts/pruebas) | Offline test: the whole baseline against a simulated gcloud, plus the guard cases |
 | [scripts/analisis/](skills/gcp-security-audit/scripts/analisis) | Nine Python scripts (standard library only) that summarize audit logs, Cloud Monitoring series, VM metadata and asset graphs |
 
 The scripts' messages, the wrapper's parameters and the case-folder names

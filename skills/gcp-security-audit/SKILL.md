@@ -10,12 +10,17 @@ description: >
   patterns (metadata-token abuse, spikes of
   SetIamPolicy/SetMetadata/CreateServiceAccountKey) and billing/budget
   posture. Delegates the container to `gcp-cli-connect` (service-account
-  key OR OAuth login). A bundled wrapper logs every command in a case
-  folder (exact command, output with SHA-256, timestamp); bundled Python
-  scripts summarize audit logs and Monitoring series. Produces a markdown
-  findings report. Trigger for "run a security audit on project X", "check
-  GCP security posture", "periodic GCP audit", "scan this project for
-  misconfigurations". For an offline audit over an asset graph, use
+  key OR OAuth login). A scripted baseline (`run.ps1` on Windows, `run.sh`
+  on macOS/Linux) collects everything inside the container and writes one
+  Spanish markdown report per project, an enriched copy with an action
+  plan, and a multi-project summary; it adds Security Command Center, IAM
+  Recommender, Cloud SQL, GKE and org policies. A bundled wrapper
+  (`ejecutar.ps1` / `ejecutar.sh`) logs every ad-hoc command in a case
+  folder (exact command, output with SHA-256, timestamp) behind a
+  read-only guard; bundled Python scripts summarize audit logs and
+  Monitoring series. Trigger for "run a security audit on project X",
+  "check GCP security posture", "periodic GCP audit", "scan this project
+  for misconfigurations". For an offline audit over an asset graph, use
   `gcp-security-audit-graph`.
 argument-hint: "[project|folder|organization] [id] [service-account-key-path OR --oauth]"
 license: MIT
@@ -50,6 +55,28 @@ this same client and scope, reuse it instead of creating another one.
 **Never reuse a container name or mount dirs that belong to another client**
 (e.g. don't point this at `acme-daemon`).
 
+### Host platform
+
+Everything that touches GCP or analyzes its output runs **inside** the
+container, with the Python bundled with gcloud, so the host needs only
+Docker and its own shell — no Python, no `jq`. Each host script has a twin
+with the same behavior; use the one for your host and never mix them.
+Examples below are written for Windows; the table gives the equivalent.
+
+| | Windows | macOS and Linux |
+|---|---|---|
+| Shell | PowerShell 7 (`pwsh`) | bash (3.2 or later) |
+| Scripted baseline | `scripts\run.ps1` | `scripts/run.sh` |
+| Logged ad-hoc command | `scripts\ejecutar.ps1` | `scripts/ejecutar.sh` |
+| Skill directory | `$env:USERPROFILE\.claude\skills\gcp-security-audit` | `$HOME/.claude/skills/gcp-security-audit` |
+| Data mount (host side) | `$env:TEMP\secaudit-<scope>-data` | `$HOME/.cache/secaudit-<scope>-data` |
+
+Parameters map one to one: `-Caso` ↔ `--caso`, `-RutaContenedor` ↔
+`--ruta-contenedor`, `-Contenedor` ↔ `--contenedor`, `-Titulo` ↔ `--titulo`,
+`-Descripcion` ↔ `--descripcion`, `-Salida` ↔ `--salida`, `-Comando` ↔
+`--comando`, `-SinGuardia` ↔ `--sin-guardia`. The case folder they produce
+is identical, so a case started on one host can be read on another.
+
 ## Step 0 — Gather session inputs (ask, don't guess)
 
 Before anything else, confirm with the caller/user:
@@ -61,16 +88,20 @@ Before anything else, confirm with the caller/user:
   `gcloud resource-manager folders describe <id>` before reporting a
   permission problem.
 - **Auth method**: service-account key path, or OAuth login as their own
-  identity. If neither is clear, ask — never default silently.
+  identity. If neither is clear, ask — never default silently. With OAuth
+  also ask for a **quota project**: Cloud Asset Inventory, Security Command
+  Center and Recommender need one with user credentials.
 - Confirm the identity being used (SA or OAuth user) is expected to have at
   least read-only visibility into the scope (Viewer, Security Reviewer,
   Logs Viewer roles or equivalent). If a check below fails with a permission
   error, report that plainly as a finding gap — do not attempt to escalate
-  or request broader access.
+  or request broader access. The read-only roles each check needs are listed
+  in [references/baseline.md](references/baseline.md).
 
 ## Step 1 — Ensure the per-scope container is running
 
-Follow `gcp-cli-connect` Step 1 with:
+The scripted baseline below does this by itself. Do it by hand only when
+you go straight to ad-hoc commands. Follow `gcp-cli-connect` Step 1 with:
 
 ```powershell
 $Scope = "<project id, or folder-<id>, or org-<id>>"
@@ -142,12 +173,95 @@ for the whole scope from one extraction, and keep a baseline to compare
 against later. This skill covers what a graph cannot see: service-account
 keys, audit logs, Dataproc and billing.
 
+## Scripted baseline — run this first
+
+One script runs the standard audit end to end: it connects (through
+`gcp-cli-connect`), lists the projects of the scope, and for each project
+collects, analyzes and writes the report. It replaces running checks 2a–2e
+by hand for everything listed under "What it covers".
+
+**Windows (PowerShell 7):**
+
+```powershell
+$S = "$env:USERPROFILE\.claude\skills\gcp-security-audit\scripts"
+# one project, service-account key:
+& "$S\run.ps1" -Project my-project -ServiceAccountKeyPath C:\keys\sa-audit.json -OutDir .\reports-gcp
+# a folder or organization: show the list to the user first
+& "$S\run.ps1" -Folder 123456789012 -ServiceAccountKeyPath C:\keys\sa-audit.json -ListOnly
+& "$S\run.ps1" -Folder 123456789012 -All -OutDir .\reports-gcp        # or -ProjectsFile subset.txt
+# own identity:
+& "$S\run.ps1" -Organization 111111111111 -UseOAuthLogin -QuotaProject my-tools-project -ListOnly
+```
+
+**macOS / Linux (bash):**
+
+```bash
+S="$HOME/.claude/skills/gcp-security-audit/scripts"
+bash "$S/run.sh" --project my-project --sa-key ~/.gcp-audit/sa-audit.json --out-dir ./reports-gcp
+bash "$S/run.sh" --folder 123456789012 --sa-key ~/.gcp-audit/sa-audit.json --list-only
+bash "$S/run.sh" --folder 123456789012 --all --out-dir ./reports-gcp   # or --projects-file subset.txt
+bash "$S/run.sh" --org 111111111111 --oauth --quota-project my-tools-project --list-only
+```
+
+The auth parameters are only needed the first time; later calls reuse the
+authenticated container. Other parameters: `-ExpectedAccount` /
+`--expected-account`, `-KeepRaw` / `--keep-raw`, `-Parallel N` /
+`--parallel N` (projects at once, default 4), `-ContainerName` /
+`--container`, `-DataDir` / `--data-dir`.
+
+| Exit code | Meaning | What to do |
+|---|---|---|
+| 0 | every project has a report | go to Step 3 |
+| 3 | some project has no report; the others are saved | read `estado-<stamp>.tsv`; for `credencial_invalida` renew the login or key and re-run only those projects with a projects file |
+| 4 | more than 10 projects and no "all" flag | show the printed list to the user and ask: all of them, or a subset |
+| 5 | OAuth login pending | complete it with the helper of `gcp-cli-connect` ("Authorization (OAuth login)"), then run the same command again |
+| 1 | error | report the message; don't work around it |
+
+Run it in the background for folders and organizations: each project makes
+about 25–60 calls plus one per service account and per bucket.
+
+**What it covers** (per project): Security Command Center findings and IAM
+Recommender as primary sources; the project's IAM policy and the policies
+inherited from folders and the organization; service-account keys and
+their age; firewall rules and networks; buckets and their IAM; Compute
+instances and project metadata; Cloud SQL; GKE; sensitive methods in the
+audit logs of the last 30 days; eight baseline org policies; billing and
+budgets. The full list of calls, severity rules, tunables and the meaning
+of each coverage status are in
+[references/baseline.md](references/baseline.md) — read it before
+explaining a finding or a gap to the user.
+
+**What it writes** in the output folder: per project
+`gcp-security-audit-<project>-<stamp>.md` (the report, in Spanish),
+`.coverage.tsv` and `.comandos.tsv` (every call with start, end, exit code,
+SHA-256 and exact command; findings cite those numbers in brackets);
+`ampliados/` with an enriched copy of each report (prioritized action plan,
+explanation and remediation example per finding type, role needed to close
+each gap); `RESUMEN-gcp-security-audit-<stamp>.md` when there is more than
+one project; and `estado-<stamp>.tsv`. Raw JSON is sensitive inventory and
+is deleted unless the "keep raw" flag is given. Instance and project
+metadata **values** are stripped inside the container before anything is
+saved (startup scripts can hold secrets); key names, security flags and SSH
+user names are kept.
+
+**What it does not cover** — run these by hand, through the case folder
+below, when the scope calls for them: Dataproc clusters and their web UIs
+(2b), the graph source and the other workloads that inherit the default
+Compute service account (2c), what a VM's account actually did (2c), IAM
+Recommender insights on whether a role is exercised (2a), and anything the
+user asks beyond the baseline. A subset of checks, or an investigation, is
+also done by hand.
+
+To check the scripts without GCP, see "Testing without GCP" in
+[references/baseline.md](references/baseline.md).
+
 ## Case folder and command log (mandatory)
 
-Every audit or investigation run with this skill leaves a **case folder**
-that an outside reviewer can use to reconstruct what was run, when, and with
-what result. This is a rule, not an option: from the first command against
-GCP, nothing runs through a bare `docker exec`.
+Every ad-hoc command, follow-up check or investigation run with this skill
+leaves a **case folder** that an outside reviewer can use to reconstruct
+what was run, when, and with what result. This is a rule, not an option:
+outside the scripted baseline (which keeps its own `comandos.tsv`), nothing
+runs through a bare `docker exec`.
 
 The case folder lives inside the scope's data mount, so the container sees
 it too (if the user names another host folder for the mount, use that one):
@@ -159,7 +273,13 @@ $Caso  = "$env:TEMP\secaudit-$Scope-data\caso-<short-name>-<yyyyMMdd>"   # host 
 $C     = "/data/caso-<short-name>-<yyyyMMdd>"                            # same folder, inside the container
 ```
 
-`ejecutar.ps1` (PowerShell 7) is the only way commands are run. Per call it:
+On macOS/Linux the same three values are
+`E="$HOME/.claude/skills/gcp-security-audit/scripts/ejecutar.sh"`,
+`CASO="$HOME/.cache/secaudit-$SCOPE-data/caso-<short-name>-<yyyyMMdd>"` and
+`C="/data/caso-<short-name>-<yyyyMMdd>"`.
+
+`ejecutar.ps1` (PowerShell 7), or `ejecutar.sh` on macOS/Linux, is the only
+way commands are run. Per call it:
 
 | File in the case folder | Content |
 |---|---|
@@ -180,6 +300,31 @@ followed by end time, exit code, output size, SHA-256 and the command.
      -Comando "gcloud projects get-iam-policy <id> --format=json"
 ```
 
+```bash
+# macOS / Linux
+bash "$E" --caso "$CASO" --ruta-contenedor "$C" --contenedor "$CONTAINER_NAME" \
+     --titulo "<case title, used once for the log header>" \
+     --descripcion "Política IAM del proyecto <id>" \
+     --salida "iam_<id>.json" \
+     --comando "gcloud projects get-iam-policy <id> --format=json"
+```
+
+**Read-only guard.** Before running, the wrapper checks the command with
+`scripts/guard.py` inside the container. Every `gcloud`, `gsutil` or `bq`
+call must end in a known read verb (`list`, `describe`, `read`,
+`get-iam-policy`, `search-all-resources`, …; `ls`/`show` for `bq`); anything
+else is **refused**: the entry is logged with exit code 126 and nothing
+runs. It also refuses `kubectl`, `bash -c`/`eval`, a command taken from a
+variable (except `"$PY"`), printing tokens, impersonation, and `curl` with
+a method other than GET. Write flags as `--flag=value` after the verb, or
+the guard may not find the verb. When it refuses a command you believe is
+read-only, tell the user and show the reason from the `.err` file; do not
+rephrase the command to slip it through. `-SinGuardia` / `--sin-guardia`
+skips the guard and marks the entry: use it only for a write the user
+asked for and confirmed (for example the opt-in `asset export` of
+`gcp-asset-graph`). The guard is a safety net against mistakes; the real
+control is that the audit identity is read-only.
+
 Rules:
 
 - **One line per command, in the user's language**, saying what it does and
@@ -196,7 +341,9 @@ Rules:
   ```
 
   Use `-ThrottleLimit 4` for Cloud Monitoring calls: they share the gcloud
-  client's quota and answer 429 when pushed harder.
+  client's quota and answer 429 when pushed harder. On macOS/Linux start
+  each `bash "$E" ...` call with `&` and `wait` for them, in batches of the
+  same size; `ejecutar.sh` numbers entries under a lock directory.
 - **Local analysis is logged too.** Summaries and timelines are produced by
   running a script from `analisis\` through `ejecutar.ps1`, so the derived
   file also gets a number and a hash. Do not analyze evidence with ad-hoc
@@ -246,9 +393,16 @@ folder, not the one in the skill, and say so in the report.
 
 ## Step 2 — Run the standard read-only audit checks
 
+The scripted baseline already runs most of these and reports them; this
+section is the reference for what each check means, and the procedure for
+the parts the baseline leaves out (listed under "What it does not cover"),
+for a subset of checks, or for an investigation. Don't repeat by hand a
+call the baseline already made unless you need its raw output as evidence
+in a case folder.
+
 All checks are **read-only** (`list`/`get`/`read`/`describe` only). Never run
 a mutating command in this skill. Run each category **through
-`ejecutar.ps1`**, capturing JSON for parsing; note and continue past any
+`ejecutar.ps1` / `ejecutar.sh`**, capturing JSON for parsing; note and continue past any
 single check that errors (e.g. missing permission, API not enabled) rather
 than aborting the whole audit. The commands below are what goes in
 `-Comando`.
@@ -391,7 +545,8 @@ gcloud logging read 'protoPayload.methodName="SetIamPolicy" OR protoPayload.meth
 
 Flag:
 - Any `SetIamPolicy`/`setMetadata`/`CreateServiceAccountKey` call where
-  `protoPayload.metadata.firstPartyPrincipal` matches Google's
+  `protoPayload.authenticationInfo.serviceAccountDelegationInfo[].firstPartyPrincipal.principalEmail`
+  matches Google's
   `service-<project-number>@compute-system.iam.gserviceaccount.com`
   delegation pattern — this is the specific signature of a caller
   authenticating via the **instance metadata server**, i.e. a VM's own
@@ -414,7 +569,14 @@ Flag:
 
 ## Step 3 — Synthesize findings into a report
 
-Produce a markdown report with one section per check category (2a–2e), each
+**When the scripted baseline ran**, its reports are the deliverable: give
+the user the paths (the per-project reports, `ampliados/`, the summary) and
+a short account — finding counts by severity, the top High items, and the
+main coverage gaps. Don't paste raw JSON into chat. If you also ran checks
+by hand, write them up as an addendum in the case folder with the format
+below and say in it which baseline report it complements.
+
+**When the checks were run by hand**, produce a markdown report with one section per check category (2a–2e), each
 listing concrete findings (with the project each one belongs to, when the
 scope is a folder or organization) with severity
 (`High`/`Medium`/`Low`/`Info`) and a one-line remediation recommendation.
@@ -454,8 +616,14 @@ This skill has no built-in scheduler. To actually run it periodically, either:
 - If the caller hasn't specified a scope or auth method, stop and ask —
   never assume or reuse a previous session's scope by default.
 - Every command against GCP, and every analysis of its output, runs through
-  `scripts\ejecutar.ps1` so it lands in the case folder's log. No exceptions
-  for "quick checks".
+  the scripted baseline or through `scripts\ejecutar.ps1` /
+  `scripts/ejecutar.sh`, so it lands in a command log. No exceptions for
+  "quick checks".
+- Never skip the read-only guard (`-SinGuardia` / `--sin-guardia`) to get a
+  refused command through. It exists for a write the user asked for and
+  confirmed, and the entry says the guard was skipped.
+- Never read business data: object contents, table rows, Secret Manager
+  payloads, or instance metadata values.
 - Clean up scratch files in the scope's data mount dir, but never anything
   inside a case folder: commands, evidence and log entries are kept as is.
 - Never `docker stop`/`docker rm` a per-scope container as part of a
@@ -469,4 +637,6 @@ Any invocation of this skill must supply:
    default).
 2. **Exactly one** auth method — `ServiceAccountKeyPath` or `UseOAuthLogin`.
 3. Optionally, a narrower subset of check categories (2a–2e) if the caller
-   only wants part of the baseline — default is all five.
+   only wants part of the baseline — default is the full scripted baseline.
+4. Optionally, with OAuth, a quota project; and an expected account to
+   verify the identity before anything runs.
