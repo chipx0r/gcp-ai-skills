@@ -99,7 +99,7 @@ if ($needAuth) {
             $o = Join-Path $PSScriptRoot 'oauth-login.ps1'
             [Console]::Error.WriteLine("gcp-cli-connect: container $ContainerName is ready but not logged in, and there is no console here.")
             [Console]::Error.WriteLine("  1) & '$o' -Action Start -ContainerName $ContainerName      (prints the login URL for the user)")
-            [Console]::Error.WriteLine("  2) & '$o' -Action Complete -ContainerName $ContainerName -Code <code>")
+            [Console]::Error.WriteLine("  2) the USER runs in their own terminal: & '$o' -Action Complete -ContainerName $ContainerName      (prompts for the code; never ask for it in chat)")
             [Console]::Error.WriteLine('  3) run connect.ps1 again without -UseOAuthLogin')
             exit 5
         }

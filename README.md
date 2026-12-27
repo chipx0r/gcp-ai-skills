@@ -83,7 +83,8 @@ not hard-code a project, a credential or a container name. You, or a small
   - a **service-account key file**, mounted read-only (default, unattended);
   - an **interactive OAuth login** as your own Google account. The bundled
     helper scripts drive `gcloud auth login --no-launch-browser` without a
-    TTY: the agent shows you a URL and you give back the verification code.
+    TTY: the agent shows you a URL, and you type the verification code in
+    your own terminal (hidden prompt). The code never goes through the agent.
 - Keeps credentials **ephemeral**: the container is created with `--rm`, so
   stopping it, or restarting Docker or the host, discards the login.
 - Keeps clients **isolated**: one container name and one set of mount
@@ -141,8 +142,8 @@ All under [skills/gcp-cli-connect](skills/gcp-cli-connect):
 
 ### Security notes
 
-- The skill tells the agent never to print key files, verification codes or
-  access tokens.
+- The skill tells the agent never to print key files or access tokens, and
+  never to ask for or handle the OAuth verification code.
 - A service-account key file is mounted read-only. Activating it stores
   the credential in the container's gcloud config, which is deleted with
   the container.

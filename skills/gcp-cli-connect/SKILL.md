@@ -36,8 +36,9 @@ callers (Layer 2 skills, one per client/company) always supply:
    - `UseOAuthLogin` (second option) — a switch requesting interactive OAuth
      user login instead, via `gcloud auth login --no-launch-browser` inside
      the container. The container has no browser, so this prints a URL the
-     user must open themselves, authorize, and paste the resulting
-     verification code back into the terminal. Use only when the caller/user
+     user must open themselves, authorize, and then type the resulting
+     verification code into their **own terminal** (never into the chat; the
+     agent never sees it). Use only when the caller/user
      explicitly wants to authenticate as their own Google identity rather
      than a service account.
 2. `ContainerName` — a name for the daemon container, **chosen by the
@@ -202,12 +203,20 @@ terminal: the script exits with code `5` and the login is finished with the
 helper below; then run Step 1 again **without** an auth method to check the
 identity.
 
+**The verification code never goes through the agent.** Do not ask the user
+to paste it in the chat, do not read it from anywhere, and do not put it in
+a command or tool call. The agent runs `start` and shows the URL; the
+**user** runs `complete` in their own terminal, where the script prompts for
+the code with hidden input; the agent then runs `status`. If the user pastes
+the code in the chat anyway, do not use it: ask them to run `complete`
+themselves.
+
 When the caller chose `UseOAuthLogin`, use the bundled helper script (in
 this skill's `scripts` subfolder) — `oauth-login.ps1` on Windows,
 `oauth-login.sh` on macOS and Linux — to drive `gcloud auth login --no-launch-browser`
 inside the container. **Do not** attempt
 `docker exec -it $ContainerName gcloud auth login --no-launch-browser`
-directly, and do not try to pipe a verification code back through
+directly from the agent, and do not try to drive the login through
 `docker exec -i` from the host — neither works reliably here:
 
 - `docker exec -it` fails immediately with "cannot attach stdin to a
@@ -229,9 +238,12 @@ a FIFO, opens it read-write (`exec 3<>fifo`, which avoids both the
 open-blocks-until-a-writer problem and gcloud later seeing a premature EOF),
 starts `gcloud auth login --no-launch-browser` in the background with its
 stdin dup'd from that FIFO and stdout/stderr redirected to a plain file, and
-polls that file with short-lived `docker exec ... cat` calls. Feeding the
-verification code back is just a `docker cp` + `cat > fifo` inside the
-container.
+polls that file with short-lived `docker exec ... cat` calls. `complete`
+takes the code from its own hidden prompt and writes it to that FIFO inside
+the container.
+
+Alternative with no helper at all: the user runs Step 1 with `UseOAuthLogin`
+themselves in their own terminal, which does the whole login there.
 
 **Windows (PowerShell):**
 
@@ -241,15 +253,15 @@ $SkillDir = "$env:USERPROFILE\.claude\skills\gcp-cli-connect"
 # 1. Start the flow and get the URL (waits up to ~3 min for gcloud to print it):
 $url = & "$SkillDir\scripts\oauth-login.ps1" -Action Start -ContainerName $ContainerName
 
-# 2. Show $url to the user and ask them to open it, sign in, and paste back
-#    the verification code shown at the end. Never print the code itself to
-#    chat/output beyond what the user already typed.
+# 2. Show $url to the user and ask them to open it and sign in. Do NOT ask
+#    for the verification code shown at the end.
 
-# 3. Complete the login with that code (waits up to ~15s, then cleans up the
-#    FIFO/output file inside the container):
-& "$SkillDir\scripts\oauth-login.ps1" -Action Complete -ContainerName $ContainerName -Code $verificationCode
+# 3. Give the user this command to run in THEIR OWN terminal (do not run it
+#    yourself). It prompts for the code with hidden input, waits up to ~15s
+#    and cleans up the FIFO/output file inside the container:
+#      & "<SkillDir>\scripts\oauth-login.ps1" -Action Complete -ContainerName <ContainerName>
 
-# 4. Confirm the active account:
+# 4. When the user says it is done, confirm the active account:
 & "$SkillDir\scripts\oauth-login.ps1" -Action Status -ContainerName $ContainerName
 ```
 
@@ -261,15 +273,15 @@ SKILL_DIR="$HOME/.claude/skills/gcp-cli-connect"
 # 1. Start the flow and get the URL (waits up to ~3 min for gcloud to print it):
 url_output="$(bash "$SKILL_DIR/scripts/oauth-login.sh" start "$CONTAINER_NAME")"
 
-# 2. Show the URL in $url_output to the user and ask them to open it, sign
-#    in, and paste back the verification code shown at the end. Never print
-#    the code itself to chat/output beyond what the user already typed.
+# 2. Show the URL in $url_output to the user and ask them to open it and
+#    sign in. Do NOT ask for the verification code shown at the end.
 
-# 3. Complete the login with that code (waits up to ~15s, then cleans up the
-#    FIFO/output file inside the container):
-bash "$SKILL_DIR/scripts/oauth-login.sh" complete "$CONTAINER_NAME" "$verification_code"
+# 3. Give the user this command to run in THEIR OWN terminal (do not run it
+#    yourself). It prompts for the code with hidden input, waits up to ~15s
+#    and cleans up the FIFO/output file inside the container:
+#      bash "<SKILL_DIR>/scripts/oauth-login.sh" complete <ContainerName>
 
-# 4. Confirm the active account:
+# 4. When the user says it is done, confirm the active account:
 bash "$SKILL_DIR/scripts/oauth-login.sh" status "$CONTAINER_NAME"
 ```
 
@@ -345,8 +357,9 @@ concurrency, leaving headroom for manual sessions.
 
 - Never print the contents of the service-account key file or any part of it
   to chat or command output.
-- Never print OAuth verification codes, tokens, or `gcloud auth print-access-token`
-  output to chat.
+- Never ask for, read, or pass an OAuth verification code: the user types it
+  in their own terminal (`oauth-login` `complete`).
+- Never print tokens or `gcloud auth print-access-token` output to chat.
 - Never mix clients: don't point two different clients' Layer 2 skills at
   the same `ContainerName` or the same host-side mount directories.
 - Never supply both `ServiceAccountKeyPath` and `UseOAuthLogin` for the same

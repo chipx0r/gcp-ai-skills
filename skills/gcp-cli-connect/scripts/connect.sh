@@ -109,7 +109,7 @@ if [ "$need_auth" -eq 1 ]; then
       here="$(cd "$(dirname "$0")" && pwd)"
       echo "gcp-cli-connect: container $CONTAINER is ready but not logged in, and there is no terminal here." >&2
       echo "  1) bash $here/oauth-login.sh start $CONTAINER      (prints the login URL for the user)" >&2
-      echo "  2) bash $here/oauth-login.sh complete $CONTAINER   (feeds the verification code)" >&2
+      echo "  2) the USER runs in their own terminal: bash $here/oauth-login.sh complete $CONTAINER   (prompts for the code; never ask for it in chat)" >&2
       echo "  3) run connect.sh again without --oauth" >&2
       exit 5
     fi

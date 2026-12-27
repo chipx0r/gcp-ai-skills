@@ -24,13 +24,20 @@
 #
 # Usage:
 #   oauth-login.sh start    <ContainerName>          # prints gcloud output with the login URL (waits up to ~3 min)
-#   oauth-login.sh complete <ContainerName> [<Code>] # feeds the code (argument, or stdin if omitted), prints the result (waits up to ~15s)
+#   oauth-login.sh complete <ContainerName>          # prompts for the code with hidden input (or reads one line from stdin
+#                                                    # when there is no terminal), prints the result (waits up to ~15s)
 #   oauth-login.sh status   <ContainerName>          # gcloud auth list
+#
+# `complete` is run by the user in their own terminal. An agent never asks the
+# user for the code and never passes it. A 3rd argument with the code is still
+# accepted for a person's own scripts, but it lands in the process list and the
+# shell history.
 #
 # Example:
 #   ./oauth-login.sh start acme-gcp
-#   # show the URL to the user, collect their code, then:
-#   ./oauth-login.sh complete acme-gcp "4/0A..."
+#   # show the URL to the user; the user then runs this in their own terminal
+#   # and types the code at the hidden prompt:
+#   ./oauth-login.sh complete acme-gcp
 #   ./oauth-login.sh status acme-gcp
 
 action="${1:-}"
@@ -73,11 +80,20 @@ case "$action" in
         ;;
 
     complete|Complete)
-        if [ -z "$code" ] && [ ! -t 0 ]; then
-            IFS= read -r code
+        if [ -z "$code" ]; then
+            if [ -t 0 ]; then
+                # A person at a terminal: hidden prompt, so the code is not echoed,
+                # not in the command line and not in the shell history.
+                printf 'Verification code (input hidden): ' >&2
+                IFS= read -rs code
+                echo >&2
+            else
+                # No terminal: take one line from stdin (e.g. piped from a password manager).
+                IFS= read -r code
+            fi
         fi
         if [ -z "$code" ]; then
-            echo "Provide the verification code from the browser (3rd argument or stdin)." >&2
+            echo "No verification code. The user must run this in their own terminal (it prompts for the code); an agent must not ask for the code or pass it." >&2
             exit 2
         fi
 

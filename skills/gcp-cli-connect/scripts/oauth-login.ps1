@@ -46,13 +46,17 @@
   Name of the running gcp-cli-connect daemon container.
 
 .PARAMETER Code
-  Required for -Action Complete: the verification code the user pasted from
-  their browser after visiting the URL returned by -Action Start.
+  Optional, only for -Action Complete, and only for a person's own scripts.
+  Leave it out: Complete then prompts for the code with hidden input (or
+  reads one line from stdin when there is no console). An agent never asks
+  the user for the code and never passes it here: the user runs Complete in
+  their own terminal.
 
 .EXAMPLE
   $url = & .\oauth-login.ps1 -Action Start -ContainerName acme-gcp
-  # show $url to the user, collect their code, then:
-  & .\oauth-login.ps1 -Action Complete -ContainerName acme-gcp -Code "4/0A..."
+  # show $url to the user; the user then runs this in their own terminal and
+  # types the code at the hidden prompt:
+  & .\oauth-login.ps1 -Action Complete -ContainerName acme-gcp
   & .\oauth-login.ps1 -Action Status -ContainerName acme-gcp
 #>
 param(
@@ -106,7 +110,21 @@ echo STARTED
         Write-Output $content
     }
     "Complete" {
-        if (-not $Code) { throw "Provide -Code with the verification code from the browser." }
+        if (-not $Code) {
+            if ([Console]::IsInputRedirected) {
+                # No console: take one line from stdin (e.g. piped from a password manager).
+                $Code = [Console]::In.ReadLine()
+            } else {
+                # A person at a terminal: hidden prompt, so the code is not echoed,
+                # not in the command line and not in the shell history.
+                $secure = Read-Host -AsSecureString "Verification code (input hidden)"
+                $Code = (New-Object System.Net.NetworkCredential('', $secure)).Password
+            }
+        }
+        if ($Code) { $Code = $Code.Trim() }
+        if (-not $Code) {
+            throw "No verification code. The user must run this in their own terminal (it prompts for the code); an agent must not ask for the code or pass it."
+        }
         $tmpLocal = [System.IO.Path]::GetTempFileName()
         try {
             [System.IO.File]::WriteAllText($tmpLocal, "$Code`n")
