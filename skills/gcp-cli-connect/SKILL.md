@@ -9,8 +9,8 @@ description: >
   path (default) or interactive OAuth `gcloud auth login
   --no-launch-browser`. Handles container create/reuse, one-time auth
   (`--rm`: credentials are discarded when it stops), `docker exec` running,
-  and an optional concurrency-slot semaphore. Works on Windows (PowerShell)
-  and macOS (bash/zsh). Other skills (Layer 2, e.g. `acme-gcp-connect`)
+  and an optional concurrency-slot semaphore. Ships `connect.ps1` (Windows,
+  PowerShell) and `connect.sh` (macOS and Linux, bash) with the same contract. Other skills (Layer 2, e.g. `acme-gcp-connect`)
   delegate here and layer client-specific container names/mounts on top. Trigger for "spin up a GCP docker connector", "create
   a gcloud daemon container", "set up a GCP CLI container for client X", or
   "connect to GCP with my own Google login instead of a service account".
@@ -53,15 +53,16 @@ identity (service account or OAuth user), never reuse the same
 organizations. Each client/company gets its own container name and its own
 host-side mount directories so credentials, data, and lock files never mix.
 
-## Host platform (Windows or macOS)
+## Host platform (Windows, macOS or Linux)
 
 Everything that happens **inside** the container is identical on every host.
 Only the host-side shell differs, so each step below ships two equivalent
 snippets — use the one for the host you are running on, never mix them:
 
-| | Windows | macOS |
+| | Windows | macOS and Linux |
 |---|---|---|
-| Shell | PowerShell | bash or zsh (snippets work in both; macOS bash is 3.2) |
+| Shell | PowerShell 7 (`pwsh`) | bash or zsh (snippets work in both; macOS bash is 3.2) |
+| Connect script | `scripts\connect.ps1` | `scripts/connect.sh` |
 | OAuth helper | `scripts\oauth-login.ps1` | `scripts/oauth-login.sh` |
 | Temp base dir | `$env:TEMP` | `${TMPDIR:-/tmp}` (strip the trailing `/`) |
 | Skill directory | `$env:USERPROFILE\.claude\skills\gcp-cli-connect` | `$HOME/.claude/skills/gcp-cli-connect` |
@@ -82,7 +83,14 @@ macOS-specific notes:
   `linux/arm64` manifest, add `--platform linux/amd64` to `docker run`
   (runs under emulation).
 
-The macOS snippets also work unchanged on a Linux host.
+Linux-specific notes:
+
+- The user must be able to reach the Docker daemon (member of the `docker`
+  group, or rootless Docker).
+- Files the container writes into a `DataMountPoints` directory belong to
+  root on the host. Read them freely; to delete or change them, do it from
+  inside the container (`docker exec <ContainerName> rm ...`) instead of
+  using `sudo`.
 
 ## Prerequisites (check once, don't repeat every call)
 
@@ -98,104 +106,73 @@ The macOS snippets also work unchanged on a Linux host.
 
 ## Step 1 — Ensure the daemon container is running (idempotent)
 
-Run this before every command; it's cheap if the container already exists.
+Run the bundled script before every command; it's cheap if the container
+already exists. It creates the container when it is missing, authenticates
+it once, checks the identity and prints one line, `identity: <account>`.
 
-**Windows (PowerShell):**
+**Windows (PowerShell 7):**
 
 ```powershell
-# Inputs supplied by the caller — choose EXACTLY ONE of these two auth
-# methods and leave the other unset/$false:
-$ServiceAccountKeyPath = "<path to key.json>"   # option 1 (default), OR...
-$UseOAuthLogin = $false                          # option 2 (set $true to use it)
-
-if ($ServiceAccountKeyPath -and $UseOAuthLogin) {
-    throw "Choose ServiceAccountKeyPath OR UseOAuthLogin, not both."
-}
-if (-not $ServiceAccountKeyPath -and -not $UseOAuthLogin) {
-    throw "Provide ServiceAccountKeyPath OR set UseOAuthLogin — one is required."
-}
-
+$SkillDir = "$env:USERPROFILE\.claude\skills\gcp-cli-connect"
 $ContainerName = "<container name, unique per client>"
 $DataMountPoints = @(
     # zero or more of these, e.g.:
     @{ Host = "$env:TEMP\<client>-data"; Container = "/data" }
 )
-
-$mountArgs = @()
-if ($ServiceAccountKeyPath) {
-    $mountArgs += @("--mount", "type=bind,source=$ServiceAccountKeyPath,target=/tmp/key.json,readonly")
-}
-foreach ($m in $DataMountPoints) {
-    New-Item -ItemType Directory -Path $m.Host -Force | Out-Null
-    $mountArgs += @("--mount", "type=bind,source=$($m.Host),target=$($m.Container)")
-}
-
-$null = docker inspect -f "{{.State.Running}}" $ContainerName 2>$null
-if ($LASTEXITCODE -ne 0) {
-    # Container doesn't exist (first use, or it was stopped and `--rm`
-    # removed it together with its credentials) — create it and authenticate.
-    docker run --rm -d --name $ContainerName @mountArgs `
-      gcr.io/google.com/cloudsdktool/google-cloud-cli:slim `
-      sleep infinity
-
-    if ($ServiceAccountKeyPath) {
-        docker exec $ContainerName gcloud auth activate-service-account --key-file=/tmp/key.json --quiet
-    } else {
-        # OAuth path — see "## Authorization (OAuth login)" below. Do NOT use
-        # `docker exec -it $ContainerName gcloud auth login --no-launch-browser`
-        # here: there is no real TTY available in this environment, so `-it`
-        # fails outright, and naive non-TTY workarounds silently hang/buffer.
-        # Use scripts\oauth-login.ps1 (shipped with this skill) instead.
-    }
-}
-# else: the container is already running and authenticated — reuse it.
+# EXACTLY ONE auth method: -ServiceAccountKeyPath "<path to key.json>"  OR  -UseOAuthLogin
+& "$SkillDir\scripts\connect.ps1" -ContainerName $ContainerName `
+    -ServiceAccountKeyPath "<path to key.json>" -DataMountPoints $DataMountPoints
 ```
 
-**macOS (bash/zsh):**
+**macOS / Linux (bash/zsh):**
 
 ```bash
-# Inputs supplied by the caller — choose EXACTLY ONE of these two auth
-# methods and leave the other empty/false:
-SERVICE_ACCOUNT_KEY_PATH="<absolute path to key.json>"   # option 1 (default), OR...
-USE_OAUTH_LOGIN=false                                    # option 2 (set to true to use it)
-
-if [ -n "$SERVICE_ACCOUNT_KEY_PATH" ] && [ "$USE_OAUTH_LOGIN" = true ]; then
-    echo "Choose SERVICE_ACCOUNT_KEY_PATH OR USE_OAUTH_LOGIN, not both." >&2; exit 1
-fi
-if [ -z "$SERVICE_ACCOUNT_KEY_PATH" ] && [ "$USE_OAUTH_LOGIN" != true ]; then
-    echo "Provide SERVICE_ACCOUNT_KEY_PATH OR set USE_OAUTH_LOGIN — one is required." >&2; exit 1
-fi
-
+SKILL_DIR="$HOME/.claude/skills/gcp-cli-connect"
 CONTAINER_NAME="<container name, unique per client>"
 TMP_BASE="${TMPDIR:-/tmp}"; TMP_BASE="${TMP_BASE%/}"
 # zero or more "host_dir:container_dir" pairs, e.g.:
 DATA_MOUNT_POINTS=( "$TMP_BASE/<client>-data:/data" )
-
-mount_args=()
-if [ -n "$SERVICE_ACCOUNT_KEY_PATH" ]; then
-    mount_args+=( --mount "type=bind,source=$SERVICE_ACCOUNT_KEY_PATH,target=/tmp/key.json,readonly" )
-fi
-for m in "${DATA_MOUNT_POINTS[@]}"; do
-    host_dir="${m%%:*}"; container_dir="${m#*:}"
-    mkdir -p "$host_dir"
-    mount_args+=( --mount "type=bind,source=$host_dir,target=$container_dir" )
-done
-
-if ! docker inspect -f '{{.State.Running}}' "$CONTAINER_NAME" >/dev/null 2>&1; then
-    # Container doesn't exist (first use, or it was stopped and `--rm`
-    # removed it together with its credentials) — create it and authenticate.
-    docker run --rm -d --name "$CONTAINER_NAME" "${mount_args[@]}" \
-      gcr.io/google.com/cloudsdktool/google-cloud-cli:slim \
-      sleep infinity
-
-    if [ -n "$SERVICE_ACCOUNT_KEY_PATH" ]; then
-        docker exec "$CONTAINER_NAME" gcloud auth activate-service-account --key-file=/tmp/key.json --quiet
-    fi
-    # else: OAuth path — see "## Authorization (OAuth login)" below and use
-    # scripts/oauth-login.sh; never `docker exec -it ... gcloud auth login`.
-fi
-# else: the container is already running and authenticated — reuse it.
+# EXACTLY ONE auth method: --sa-key "<absolute path to key.json>"  OR  --oauth
+bash "$SKILL_DIR/scripts/connect.sh" --container "$CONTAINER_NAME" \
+    --sa-key "<absolute path to key.json>" --mount "${DATA_MOUNT_POINTS[0]}"
 ```
+
+Calling the script through `bash` means it does not need the executable bit.
+Repeat `--mount` for each pair.
+
+| Contract name | `connect.ps1` | `connect.sh` | Notes |
+|---|---|---|---|
+| `ContainerName` | `-ContainerName` | `--container` | required |
+| `ServiceAccountKeyPath` | `-ServiceAccountKeyPath` | `--sa-key` | JSON key; P12 is refused. On macOS/Linux the file must not be readable by other users (`chmod 600`) |
+| `UseOAuthLogin` | `-UseOAuthLogin` | `--oauth` | see "Authorization (OAuth login)" |
+| `DataMountPoints` | `-DataMountPoints` | `--mount HOST:CONTAINER` | only applied when the container is created; host dirs are created |
+| `ExpectedAccount` (optional) | `-ExpectedAccount` | `--expected-account` | stops if the active account is a different one |
+| `QuotaProject` (optional) | `-QuotaProject` | `--quota-project` | with OAuth, Cloud Asset Inventory, Security Command Center and Recommender need a quota project |
+| — | `-Rotate` | `--rotate` | authenticate again in an existing container |
+
+The auth method is only needed when the container is new, has no active
+account, or with rotate: a later call with just the container name reuses
+the authenticated container. The image is
+`gcr.io/google.com/cloudsdktool/google-cloud-cli:slim`; set the
+`GCLOUD_IMAGE` environment variable to use another one.
+
+Exit codes: `0` ready; `1` error (the message says what to fix; report it,
+don't work around it); `5` the container is ready but the OAuth login still
+has to be completed with the helper of the next section, because there is no
+terminal to type the code into (the normal case for an agent).
+
+What the script does with a service-account key: it bind-mounts the file
+**read-only** at `/tmp/key.json` when it creates the container and runs
+`gcloud auth activate-service-account` from there. The key is never copied,
+never passed as an argument and never printed. It then asks gcloud for a
+token, discards it, and fails if the credential does not work. Mounts are
+fixed when the container is created: to use a key (or a different key, or
+other `DataMountPoints`) in a container that already exists, stop it and run
+the script again.
+
+The image has no `jq` and, in the `:slim` tag, no `python3` on the PATH. To
+run Python inside the container use the one bundled with gcloud:
+`PY=$(gcloud info --format="value(basic.python_location)"); "$PY" script.py`.
 
 **Credentials are ephemeral by design.** The container is created with
 `--rm`, so the activated identity (service-account activation or OAuth
@@ -219,9 +196,15 @@ not set up ADC.
 
 ## Authorization (OAuth login)
 
+Step 1 with `UseOAuthLogin` creates the container and, when a person runs it
+in a real terminal, completes the login right there. An agent has no
+terminal: the script exits with code `5` and the login is finished with the
+helper below; then run Step 1 again **without** an auth method to check the
+identity.
+
 When the caller chose `UseOAuthLogin`, use the bundled helper script (in
 this skill's `scripts` subfolder) — `oauth-login.ps1` on Windows,
-`oauth-login.sh` on macOS — to drive `gcloud auth login --no-launch-browser`
+`oauth-login.sh` on macOS and Linux — to drive `gcloud auth login --no-launch-browser`
 inside the container. **Do not** attempt
 `docker exec -it $ContainerName gcloud auth login --no-launch-browser`
 directly, and do not try to pipe a verification code back through
@@ -270,7 +253,7 @@ $url = & "$SkillDir\scripts\oauth-login.ps1" -Action Start -ContainerName $Conta
 & "$SkillDir\scripts\oauth-login.ps1" -Action Status -ContainerName $ContainerName
 ```
 
-**macOS (bash/zsh):**
+**macOS / Linux (bash/zsh):**
 
 ```bash
 SKILL_DIR="$HOME/.claude/skills/gcp-cli-connect"
@@ -396,12 +379,13 @@ Any skill that delegates here must supply:
 2. `ContainerName` — unique daemon container name for this client/company.
 3. `DataMountPoints` — optional array of `{Host, Container}` bind-mount
    pairs (omit if the command needs no extra file exchange).
+   Optionally `ExpectedAccount` and `QuotaProject` (see Step 1).
 4. The gcloud-family command(s) to run.
 5. Optionally, `LockDir` and `MaxSlots` if it wants the concurrency-slot
    semaphore.
 
-Parameter names are the same on both hosts; the macOS snippets just spell
-them in shell style (`CONTAINER_NAME`, `DATA_MOUNT_POINTS` as
+Parameter names are the same on every host; the macOS/Linux snippets just
+spell them in shell style (`CONTAINER_NAME`, `DATA_MOUNT_POINTS` as
 `host_dir:container_dir` pairs, etc.). A Layer 2 skill that hard-codes
 Windows-only values (`$env:TEMP`, `$env:ADC`, PowerShell snippets) needs its
-own macOS equivalents to be usable from a Mac.
+own macOS/Linux equivalents to be usable from a Mac or a Linux host.
