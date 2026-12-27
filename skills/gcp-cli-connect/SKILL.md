@@ -335,6 +335,13 @@ manual `docker exec -it` debug shells), wrap the `docker exec` call(s) in a
 lock-file semaphore. The caller chooses `LockDir` (unique per client, to
 avoid sharing slots across unrelated skills) and `MaxSlots`.
 
+**Suggested limit: `MaxSlots` of at most 8 per container.** Use 8 when the
+caller wants the semaphore but gives no number, and say so if a caller asks
+for more: above 8, concurrent gcloud processes in one container mostly add
+memory pressure and API rate-limit errors (HTTP 429), not speed. Every skill
+that shares a container shares the same `LockDir`, so the 8 slots are one
+budget for all of them, not 8 each.
+
 The PowerShell and bash/zsh snippets are in
 [references/concurrency-semaphore.md](references/concurrency-semaphore.md).
 Read that file only when the caller supplied `LockDir` and `MaxSlots`;
@@ -395,7 +402,7 @@ Any skill that delegates here must supply:
    Optionally `ExpectedAccount` and `QuotaProject` (see Step 1).
 4. The gcloud-family command(s) to run.
 5. Optionally, `LockDir` and `MaxSlots` if it wants the concurrency-slot
-   semaphore.
+   semaphore (suggested limit: at most 8 slots per container).
 
 Parameter names are the same on every host; the macOS/Linux snippets just
 spell them in shell style (`CONTAINER_NAME`, `DATA_MOUNT_POINTS` as

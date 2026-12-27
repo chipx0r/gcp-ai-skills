@@ -8,6 +8,9 @@ How it works:
 
 - A slot is a lock file `slot-<n>.lock` in `LockDir`, with `n` from 1 to
   `MaxSlots`. A call takes the first free slot.
+- Suggested limit: `MaxSlots` of at most 8 per container, and 8 when the
+  caller gives no number. Skills that share a container share one `LockDir`
+  and therefore one budget of 8.
 - If every slot is busy, the call retries every 2 seconds and gives up
   after 60 seconds.
 - A lock file older than 10 minutes is treated as stale (left behind by a
@@ -22,7 +25,7 @@ The macOS snippet uses `$TMP_BASE`, which Step 1 of `SKILL.md` defines.
 
 ```powershell
 $LockDir = "<e.g. $env:TEMP\<client>-locks>"
-$MaxSlots = <e.g. 8>
+$MaxSlots = 8   # suggested maximum per container
 
 New-Item -ItemType Directory -Path $LockDir -Force | Out-Null
 $slotPath = $null
@@ -61,7 +64,7 @@ hold.
 
 ```bash
 LOCK_DIR="<e.g. $TMP_BASE/<client>-locks>"
-MAX_SLOTS=8
+MAX_SLOTS=8   # suggested maximum per container
 
 mkdir -p "$LOCK_DIR"
 slot_file=""

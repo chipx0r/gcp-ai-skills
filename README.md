@@ -120,7 +120,7 @@ The skill needs:
 | `DataMountPoints` | no | Host/container folder pairs for query files and other data |
 | `ExpectedAccount` | no | Stop if the container is authenticated as a different account |
 | `QuotaProject` | no | Quota project, for OAuth with Asset Inventory, Security Command Center or Recommender |
-| `LockDir`, `MaxSlots` | no | Enables the concurrency semaphore |
+| `LockDir`, `MaxSlots` | no | Enables the concurrency semaphore (suggested limit: at most 8 slots per container) |
 
 For a client you work with often, write a Layer 2 skill that fixes these
 values (container name, mounts, default key path, default project) and
